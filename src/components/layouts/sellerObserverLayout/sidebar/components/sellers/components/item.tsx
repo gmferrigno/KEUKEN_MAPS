@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { IRoute, ISeller, TConnectionStatus } from "../../../../../../../utils/types/sellerObserver/sellers.types";
 /* import StatusIcon from "./statusIcon"; */
-import { MapIcon, NoWatchIcon, PauseIcon, PlayIcon, StatusIcon, ThumbTackIcon, WatchIcon } from '@repo/icons';
-import { useCreatePath, useMapCore, indexToColor } from "@repo/map-core";
+import { FileIcon, MapIcon, NoWatchIcon, PauseIcon, PlayIcon, StatusIcon, ThumbTackIcon, WatchIcon } from '@repo/icons';
+import { useCreatePath, useMapCore, useMapTime, indexToColor } from "@repo/map-core";
 import { useAppDispatch, useAppSelector } from "../../../../../../../store/hooks";
 import { getValhallaRoute } from "../../../../../../../services/locations.service";
 import moment from "moment";
@@ -18,6 +18,16 @@ import SellerModal from "../../../../../../../pages/home/components/sellerModal"
 import { getComposedStats } from "../../../../../../../store/selectors/stats.selector";
 import Kpi from "./kpi";
 import DotsLoader from "../../../../../components/dotsLoader";
+import {
+    captureLeafletMapImage,
+    exportRoutePdf,
+    getRouteTimeRangeFromRoutes,
+    resolveSellerRouteStatusLabel,
+} from "../../../../../../../utils/helpers/exportRoutePdf";
+import {
+    buildSellerTimelineForPdf,
+    resolveExportTimeWindow,
+} from "../../../../../../../utils/helpers/buildTimelineForPdf";
 
 interface ISellerItem extends ISeller {
     isWatched: boolean;
@@ -72,11 +82,13 @@ const Item = (props: ISellerItem) => {
 
     const { sellerOrders, watchList, animation, sellerGps, sellerById } = useAppSelector((state) => state.sellers);
     const [isPaused, setIsPaused] = useState<boolean>(false);
+    const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
     const [colorF, setColorF] = useState<string>(color ?? indexToColor(seller));
     const isFocus = useAppSelector(isFocussed(seller));
     const dispatch = useAppDispatch();
     const notify = useNotifyRef();
     const { fitCoordinates } = useMapCore();
+    const { startTime: overlayStart, endTime: overlayEnd, isVisible: overlayVisible } = useMapTime();
 
     const imAnimated = animation.isAnimating && animation.sellerAnimated === seller;
 
@@ -198,6 +210,85 @@ const Item = (props: ISellerItem) => {
                 operation: nextPaused ? 'pause' : 'resume',
                 routes
             });
+        }
+    };
+
+    const exportSellerPdf = async () => {
+        if (isExportingPdf) return;
+        if (!hasRoute) {
+            notify('El vendedor no posee ruta para exportar', 'WARN');
+            return;
+        }
+
+        setIsExportingPdf(true);
+        try {
+            if (!watchList.includes(seller)) {
+                dispatch(changeOneVisibility(seller));
+            }
+            if (!isFocus) {
+                dispatch(changeFocus(seller));
+            }
+
+            const routeRange = getRouteTimeRangeFromRoutes(routes);
+            const { startLabel, endLabel } = resolveExportTimeWindow({
+                overlayStart,
+                overlayEnd,
+                overlayVisible,
+                routeStart: routeRange.start,
+                routeEnd: routeRange.end,
+            });
+
+            const { timeline, markers } = buildSellerTimelineForPdf(
+                sellerOrders.orders[seller] ?? [],
+                clientsBySeller[seller] ?? [],
+                clientsBySeller,
+                seller
+            );
+
+            const routeColor = colorF || color || indexToColor(seller);
+            const startPt = points[0];
+            const endPt = points[points.length - 1];
+
+            const mapImageDataUrl = await captureLeafletMapImage(
+                mapRef.current,
+                points,
+                {
+                    pdvMarkers: markers,
+                    startPoint: startPt
+                        ? { lat: startPt[0], lng: startPt[1], color: routeColor }
+                        : null,
+                    actor: endPt
+                        ? {
+                            lat: endPt[0],
+                            lng: endPt[1],
+                            color: routeColor,
+                            label: String(seller),
+                            kind: 'seller',
+                        }
+                        : null,
+                }
+            );
+            const sellerMeta = sellerById[seller] ?? props;
+            const sellerLabel = sellerMeta?.sellerName || sellerName || `Vendedor ${seller}`;
+
+            await exportRoutePdf({
+                title: `${sellerLabel} #${seller}`,
+                roleLabel: 'Vendedor',
+                startTime: startLabel,
+                endTime: endLabel,
+                dateLabel: date ? moment(date).format('DD/MM/YYYY') : undefined,
+                routeStatusLabel: resolveSellerRouteStatusLabel(sellerMeta),
+                exportTimeLabel: moment().format('DD/MM/YYYY HH:mm:ss'),
+                mapImageDataUrl,
+                timeline,
+                fileName: `ruta_vendedor_${seller}_${moment(date).format('YYYYMMDD')}`,
+            });
+
+            notify('PDF exportado correctamente', 'INFO');
+        } catch (error: any) {
+            notify(error?.message ?? 'No se pudo exportar el PDF', 'ERROR');
+        } finally {
+            setIsExportingPdf(false);
         }
     };
 
@@ -417,6 +508,17 @@ const Item = (props: ISellerItem) => {
                                 </button>
                             </>
                         ) : null}
+                        {hasRoute && (
+                            <button
+                                type="button"
+                                title="Exportar ruta y timeline a PDF"
+                                disabled={isExportingPdf}
+                                onClick={exportSellerPdf}
+                                className={`${isExportingPdf ? 'opacity-60 cursor-wait' : 'hover:bg-focus-300 cursor-pointer'} bg-focus-500 w-fit p-2.5 rounded-dx text-variant shadow-xs flex justify-between items-center transition-colors`}
+                            >
+                                <FileIcon className="stroke-variant size-3.5" />
+                            </button>
+                        )}
                     </div>
                 </>
             ) : (

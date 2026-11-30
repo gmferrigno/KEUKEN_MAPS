@@ -19,14 +19,27 @@ export const stallVisitedIcon = `data:image/svg+xml;base64,${btoa(stallVisitedSv
 const stallNoVisitedSvgIcon = `<svg viewBox="-6.24 -6.24 36.48 36.48" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024000000000000003"><g id="SVGRepo_bgCarrier" stroke-width="0" transform="translate(0,0), scale(1)"><rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="#e7c712" strokewidth="0"></rect></g><g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round" stroke="#CCCCCC" stroke-width="0.192"></g><g id="SVGRepo_iconCarrier"> <g clip-path="url(#clip0_525_137)"> <path fill-rule="evenodd" clip-rule="evenodd" d="M1.79279 0.725279C1.91545 0.295978 2.30783 0 2.75431 0H21.2457C21.6922 0 22.0846 0.295977 22.2072 0.725279L23.6358 5.72528C23.8183 6.36409 23.3387 7 22.6743 7H20V14H23C23.5523 14 24 14.4477 24 15C24 15.5523 23.5523 16 23 16H22V23C22 23.5523 21.5523 24 21 24H3C2.44772 24 2 23.5523 2 23V16H1C0.447715 16 0 15.5523 0 15C0 14.4477 0.447715 14 1 14H4V7H1.32574C0.661363 7 0.1817 6.3641 0.364219 5.72528L1.79279 0.725279ZM6 7H18V14H6V7ZM8 18C8 17.4477 7.55228 17 7 17C6.44772 17 6 17.4477 6 18V21C6 21.5523 6.44772 22 7 22C7.55228 22 8 21.5523 8 21V18ZM13 18C13 17.4477 12.5523 17 12 17C11.4477 17 11 17.4477 11 18V21C11 21.5523 11.4477 22 12 22C12.5523 22 13 21.5523 13 21V18ZM17 17C17.5523 17 18 17.4477 18 18V21C18 21.5523 17.5523 22 17 22C16.4477 22 16 21.5523 16 21V18C16 17.4477 16.4477 17 17 17Z" fill="#ffffff"></path> </g> <defs> <clipPath id="clip0_525_137"> <rect width="24" height="24" fill="white"></rect> </clipPath> </defs> </g></svg>`
 export const stallNoVisitedIcon = `data:image/svg+xml;base64,${btoa(stallNoVisitedSvgIcon)}`;
 
-export const getDeliveryClientIcon = (driverColor?: string, isProcessed?: boolean) => {
+const GEOREF_RING_COLOR = '#de7d45';
+
+const georefRingSvg = (cx: number, cy: number) => `
+    <circle cx="${cx}" cy="${cy}" r="21" fill="none" stroke="${GEOREF_RING_COLOR}" stroke-width="4.5"/>
+    <circle cx="${cx}" cy="${cy}" r="21" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="3 2.5"/>
+`;
+
+export const getDeliveryClientIcon = (
+    driverColor?: string,
+    isProcessed?: boolean,
+    isEditing: boolean = false,
+) => {
     const bgColor = isProcessed ? '#0b7731' : '#777778';
+    const needsExtraSpace = Boolean(isEditing || driverColor);
 
     const deliveryClientSvg = `
-        <svg viewBox="${driverColor ? '-10 -10 44 44' : '-6.24 -6.24 36.5 36.5'}" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024">
+        <svg viewBox="${needsExtraSpace ? '-12 -12 48 48' : '-6.24 -6.24 36.5 36.5'}" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024">
+            ${isEditing ? georefRingSvg(12, 12) : ''}
             <g id="SVGRepo_bgCarrier" stroke-width="0" transform="translate(0,0), scale(1)">
-                ${driverColor ? `<rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="none" stroke="${driverColor}" stroke-width="6"></rect>` : ''}
-                <rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="${bgColor}" ${driverColor ? 'stroke="#ffffff" stroke-width="1.2"' : 'strokewidth="0"'}></rect>
+                ${!isEditing && driverColor ? `<rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="none" stroke="${driverColor}" stroke-width="6"></rect>` : ''}
+                <rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="${bgColor}" ${isEditing || driverColor ? `stroke="${isEditing ? GEOREF_RING_COLOR : '#ffffff'}" stroke-width="${isEditing ? '2' : '1.2'}"` : 'strokewidth="0"'}></rect>
             </g>
             <g id="SVGRepo_iconCarrier">
                 <g clip-path="url(#clip0_525_137_dc)">
@@ -54,7 +67,14 @@ export const getStartPointIcon = (color: string) => {
 }
 
 
-export const getClientIcon = (iconType: TClientStatus, time: string, timeOnZone: string, isTimeVisible: boolean = false, sellerColor?: string) => {
+export const getClientIcon = (
+    iconType: TClientStatus,
+    time: string,
+    timeOnZone: string,
+    isTimeVisible: boolean = false,
+    sellerColor?: string,
+    isEditing: boolean = false,
+) => {
     const iconsTypes: Record<TClientStatus, { color: string }> = {
         VISITED: {
             color: '#0b7731',
@@ -79,11 +99,12 @@ export const getClientIcon = (iconType: TClientStatus, time: string, timeOnZone:
     const clientIcon = isTimeVisible ?
         `
     
-        <svg viewBox="-6.24 -31.24 60.96 89" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024000000000000003">
+        <svg viewBox="-10 -35 68 97" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024000000000000003">
             <g id="SVG_time" stroke-width="0" transform="translate(-0.4,-21)">
-                <rect width="50" height="20" x="0" y="-6.24" rx="10" ry="50" fill="#013f47" stroke="#ffffff" stroke-width="0.75"/>
+                <rect width="50" height="20" x="0" y="-6.24" rx="10" ry="50" fill="#013f47" stroke="${isEditing ? GEOREF_RING_COLOR : '#ffffff'}" stroke-width="${isEditing ? '1.5' : '0.75'}"/>
                 <text x="25" y="9" text-anchor="middle" stroke="#fff" fill="#fff" font-size="13">${timeOnZone ?? `'"''`}</text>
             </g>
+            ${isEditing ? `<g transform="translate(12,0)">${georefRingSvg(12, 12)}</g>` : ''}
             <g id="SVGRepo_bgCarrier" stroke-width="0" transform="translate(12,0), scale(1)">
                 <rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="${iconsTypes[iconType].color}" strokewidth="0"></rect>
             </g>
@@ -102,7 +123,7 @@ export const getClientIcon = (iconType: TClientStatus, time: string, timeOnZone:
                 <defs> <clipPath id="clip0_525_137"> <rect width="24" height="24" fill="white"></rect> </clipPath> </defs> 
             </g>
             <g id="SVG_time" stroke-width="0" transform="translate(-0.4,38)">
-                <rect width="50" height="20" x="0" y="-6.24" rx="10" ry="50" fill="#013f47" stroke="#ffffff" stroke-width="0.75"/>
+                <rect width="50" height="20" x="0" y="-6.24" rx="10" ry="50" fill="#013f47" stroke="${isEditing ? GEOREF_RING_COLOR : '#ffffff'}" stroke-width="${isEditing ? '1.5' : '0.75'}"/>
                 <text x="25" y="9" text-anchor="middle" stroke="#fff" fill="#fff" font-size="13">${time ?? '-:-:-'}</text>
             </g>
         </svg>
@@ -110,10 +131,11 @@ export const getClientIcon = (iconType: TClientStatus, time: string, timeOnZone:
     `
         :
         `
-        <svg viewBox="${sellerColor ? '-10 -10 44 44' : '-6.24 -6.24 36.5 36.5'}" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024000000000000003">
+        <svg viewBox="${isEditing || sellerColor ? '-12 -12 48 48' : '-6.24 -6.24 36.5 36.5'}" id="meteor-icon-kit__solid-marketplace-stall" fill="none" xmlns="http://www.w3.org/2000/svg" stroke="#000000" stroke-width="0.00024000000000000003">
+            ${isEditing ? georefRingSvg(12, 12) : ''}
             <g id="SVGRepo_bgCarrier" stroke-width="0" transform="translate(0,0), scale(1)">
-                ${sellerColor ? `<rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="none" stroke="${sellerColor}" stroke-width="6"></rect>` : ''}
-                <rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="${iconsTypes[iconType].color}" ${sellerColor ? 'stroke="#ffffff" stroke-width="1.2"' : 'strokewidth="0"'}></rect>
+                ${!isEditing && sellerColor ? `<rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="none" stroke="${sellerColor}" stroke-width="6"></rect>` : ''}
+                <rect x="-6.24" y="-6.24" width="36.48" height="36.48" rx="18.24" fill="${iconsTypes[iconType].color}" ${(!isEditing && sellerColor) || isEditing ? `stroke="${isEditing ? GEOREF_RING_COLOR : '#ffffff'}" stroke-width="${isEditing ? '2' : '1.2'}"` : 'strokewidth="0"'}></rect>
             </g>
             <g id="SVGRepo_tracerCarrier" stroke-linecap="round" stroke-linejoin="round" stroke="#CCCCCC" stroke-width="0.192" transform="translate(0,0)"></g>
             <g id="SVGRepo_iconCarrier" transform="translate(0,0)"> 

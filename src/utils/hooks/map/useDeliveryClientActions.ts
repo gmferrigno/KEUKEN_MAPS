@@ -24,6 +24,7 @@ export interface IDeliveryClientActionData {
 export interface IUseDeliveryClientActions {
   onClick: (data: IDeliveryClientActionData) => void;
   onLeftClick: (data: IDeliveryClientActionData) => void;
+  isVisitRelationVisible: (data: IDeliveryClientActionData) => boolean;
 }
 
 const resolveVisitCoordinates = (visit: IFVisit): [number, number] | null => {
@@ -66,6 +67,23 @@ export const useDeliveryClientActions = (): IUseDeliveryClientActions => {
     [visitByKey, visitsByDeliveryId]
   );
 
+  const isVisitRelationVisible = useCallback(
+    (data: IDeliveryClientActionData): boolean => {
+      const visits = resolveVisits(data);
+      const visitMarkers = clientElements.current?.deliveryClients?.visitPointMarkers;
+      if (!visitMarkers || visits.length === 0) return false;
+
+      return visits.some((visit, idx) => {
+        const subId =
+          visit.id != null
+            ? String(visit.id)
+            : `${visit.clientId}_${visit.visitTime || idx}`;
+        return Boolean(visitMarkers[subId]);
+      });
+    },
+    [resolveVisits, clientElements]
+  );
+
   const clickActionDefault = useCallback(
     (data: IDeliveryClientActionData): void => {
       const { client, deliveryId } = data;
@@ -82,6 +100,7 @@ export const useDeliveryClientActions = (): IUseDeliveryClientActions => {
       const OFFSET_METERS = 0.0003;
       const { client } = data;
       const visits = resolveVisits(data);
+      const wasVisible = isVisitRelationVisible(data);
 
       if (!client?.location) {
         notify("El cliente no cuenta con coordenadas válidas", "WARN");
@@ -185,6 +204,8 @@ export const useDeliveryClientActions = (): IUseDeliveryClientActions => {
         return;
       }
 
+      if (wasVisible) return;
+
       const map = mapRef?.current;
       if (map && focusPoints.length > 1) {
         try {
@@ -197,6 +218,7 @@ export const useDeliveryClientActions = (): IUseDeliveryClientActions => {
     },
     [
       resolveVisits,
+      isVisitRelationVisible,
       notify,
       createPolyLine,
       handleMarkers,
@@ -209,6 +231,7 @@ export const useDeliveryClientActions = (): IUseDeliveryClientActions => {
   return {
     onClick: clickActionDefault,
     onLeftClick: leftClickActionDefault,
+    isVisitRelationVisible,
   };
 };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CustomModal from '../../../../components/modal';
 import { useAppDispatch, useAppSelector } from '../../../../store/hooks';
 import {
@@ -27,6 +27,7 @@ import DeliveryClientTooltip from '../../components/deliveryClientTooltip';
 import ClientGeorefMenu from '../../components/clientGeorefMenu';
 import CustomMenu from '../../../../components/menu';
 import GeoreferenceToolbar from '../../../../components/georeferenceToolbar';
+import RelationOverlaysBanner from '../../../../components/relationOverlaysBanner';
 import { getLastPositionByPhone } from '../../../../services/locations.service';
 import useDeliveryClientActions from '../../../../utils/hooks/map/useDeliveryClientActions';
 import { lastPositionToRoute, MqttToRoute } from '../../../../utils/helpers/routeParser';
@@ -78,7 +79,11 @@ const MapView = () => {
   const snakePolyLinesRef = useRef(snakePolyLines);
   snakePolyLinesRef.current = snakePolyLines;
 
-  const { onClick: onClientClick, onLeftClick: onClientLeftClick } = useDeliveryClientActions();
+  const {
+    onClick: onClientClick,
+    onLeftClick: onClientLeftClick,
+    isVisitRelationVisible,
+  } = useDeliveryClientActions();
 
   const { mapInteractions } = useModeRef();
   const { OpenModal } = useModalRef();
@@ -95,10 +100,24 @@ const MapView = () => {
     clientElements,
   } = mapContext;
 
+  const [activeVisitRelations, setActiveVisitRelations] = useState<Set<string>>(new Set());
+
+  const setVisitRelationActive = useCallback((key: string, active: boolean) => {
+    setActiveVisitRelations((prev) => {
+      const hasKey = prev.has(key);
+      if (active === hasKey) return prev;
+      const next = new Set(prev);
+      if (active) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
   const clearVisitOverlays = useCallback(() => {
     removePathElementsById(clientElements, 'deliveryClients', 'clientToVisitPolylines');
     removePathElementsById(clientElements, 'deliveryClients', 'visitPointMarkers');
     removePathElementsById(clientElements, 'deliveryClients', 'visitDistanceTooltips');
+    setActiveVisitRelations(new Set());
   }, [clientElements, removePathElementsById]);
 
   const trackDriver = (route: ISSERoute) => {
@@ -414,9 +433,34 @@ const MapView = () => {
         },
         clickAction: () => {
           if (isGeorefEditing) return;
+          handleTooltips({
+            id: clientId,
+            latlng: { lat: storeCoords[0], lng: storeCoords[1] },
+            operation: 'remove',
+            tooltipMapRef: 'clientTooltips',
+            target: clientElements,
+            content: '',
+          });
           onClientClick({ client, deliveryId });
         },
         leftClickAction: (e) => {
+          handleTooltips({
+            id: clientId,
+            latlng: e?._latlng || e?.latlng || { lat: storeCoords[0], lng: storeCoords[1] },
+            operation: 'remove',
+            tooltipMapRef: 'clientTooltips',
+            target: clientElements,
+            content: '',
+          });
+
+          const relationData = { client, deliveryId };
+          const relationKey = `${deliveryId ?? 'none'}:${clientId}`;
+          if (isVisitRelationVisible(relationData)) {
+            onClientLeftClick(relationData);
+            setVisitRelationActive(relationKey, false);
+            return;
+          }
+
           const originalEvent = e?.originalEvent as MouseEvent | undefined;
           OpenMenu({
             Component: ClientGeorefMenu,
@@ -433,7 +477,10 @@ const MapView = () => {
                 elementsParentId: 'deliveryClients',
               },
               relationLabel: 'Ver punto de visita',
-              onShowRelation: () => onClientLeftClick({ client, deliveryId }),
+              onShowRelation: () => {
+                onClientLeftClick(relationData);
+                setVisitRelationActive(relationKey, true);
+              },
             },
           });
         },
@@ -460,8 +507,8 @@ const MapView = () => {
           });
         },
         Icon: {
-          size: isEditingThis ? 28 : driverColor ? 22 : 20,
-          iconUrl: getDeliveryClientIcon(driverColor, client.isProcessed),
+          size: isEditingThis ? 36 : driverColor ? 22 : 20,
+          iconUrl: getDeliveryClientIcon(driverColor, client.isProcessed, isEditingThis),
           zIndexOffset: isEditingThis ? 20000 : undefined,
         },
         operation: shouldBeVisible
@@ -486,6 +533,8 @@ const MapView = () => {
     handleTooltips,
     onClientClick,
     onClientLeftClick,
+    isVisitRelationVisible,
+    setVisitRelationActive,
     driversUI,
     openTimelineDeliveryId,
     OpenMenu,
@@ -519,6 +568,7 @@ const MapView = () => {
     prevWatchList.current = [];
     resetPathElements(driverElements);
     resetPathElements(clientElements);
+    setActiveVisitRelations(new Set());
   }, [enterprise.enterprise_id, date]);
 
 
@@ -831,6 +881,12 @@ const MapView = () => {
       <CustomModal />
       <CustomMenu />
       <GeoreferenceToolbar />
+      <RelationOverlaysBanner
+        count={activeVisitRelations.size}
+        singularLabel="punto de visita"
+        pluralLabel="puntos de visita"
+        onClear={clearVisitOverlays}
+      />
       <MapContainer context={mapContext} centerOnUserGps={true} autoResize={true} />
     </div>
   );

@@ -20,6 +20,7 @@ interface IData {
 interface IUseClientActions {
   onClick: (clientStatus: TClientStatus, data: IData) => void;
   onLeftClick: (clientStatus: TClientStatus, data: IData) => void;
+  isOrderRelationVisible: (data: Pick<IData, 'polylines' | 'keyNumber'>) => boolean;
 }
 
 const useClientActions = (): IUseClientActions => {
@@ -27,6 +28,13 @@ const useClientActions = (): IUseClientActions => {
   const { createPolyLine, handleMarkers, handleTooltips } = useCreatePath({ mapRef });
   const { OpenModal } = useModalRef();
   const notify = useNotifyRef();
+
+  const isOrderRelationVisible = (data: Pick<IData, 'polylines' | 'keyNumber'>): boolean => {
+    const { polylines, keyNumber } = data;
+    const orderMarkers = sellerElements.current?.[keyNumber]?.relationOrderMarkers;
+    if (!orderMarkers || polylines.length === 0) return false;
+    return polylines.some((poly) => Boolean(orderMarkers[poly.id]));
+  };
 
   const leftClickActionDefault = (data: IData): void => {
     const OFFSET_METERS = 0.0003;
@@ -75,7 +83,7 @@ const useClientActions = (): IUseClientActions => {
             Icon: { iconUrl: getIcon(poly.noSaleReason) },
             clickAction: () => { OpenModal({ Component: OrderModal, props: { orders: polylines.map((poly) => poly.order), sellerId: keyNumber, orderId: poly.id, polylines: polylines } }) },
             operation: 'toggle',
-            markerMapRef: 'ordersMarkers',
+            markerMapRef: 'relationOrderMarkers',
             target: sellerElements
           })
       })
@@ -132,6 +140,7 @@ const useClientActions = (): IUseClientActions => {
   return {
     onClick,
     onLeftClick,
+    isOrderRelationVisible,
   }
 }
 

@@ -3,7 +3,7 @@
  * Posible mejora a futuro: Optimizar el renderizado de ClientTooltip eliminando `renderToString`
  * y migrando hacia React Portals montados bajo demanda cuando el tooltip se abre físicamente en el DOM (Opción A).
  */
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import CustomModal from '../../../../components/modal';
 import { useAppDispatch, useAppSelector } from '../../../../store/hooks';
 import {
@@ -35,6 +35,7 @@ import GeoZoneMenu from '../../components/geozoneMenu';
 import ClientGeorefMenu from '../../components/clientGeorefMenu';
 import CustomMenu from '../../../../components/menu';
 import GeoreferenceToolbar from '../../../../components/georeferenceToolbar';
+import RelationOverlaysBanner from '../../../../components/relationOverlaysBanner';
 import TimeLine from '../../../../components/layouts/sellerObserverLayout/sidebar/components/sellers/components/timeLine';
 import { useContextbarContext } from '../../../../utils/contexts/contextbar.context';
 import type { IClient } from '../../../../utils/types/sellerObserver/clients.types';
@@ -64,7 +65,7 @@ const SellerObserver = () => {
   const { profile } = useAppSelector((state) => state.user);
   const { date } = useAppSelector((state) => state.sidebar)
   const mapContext = useMapSellerObserverContext();
-  const { createPolyLine, resetPathElements, handleMarkers, handleTooltips, focusOnPolyLine, createPolygon, handleActions } = useCreatePath({ mapRef: mapContext.mapRef });
+  const { createPolyLine, resetPathElements, removePathElementsById, handleMarkers, handleTooltips, focusOnPolyLine, createPolygon, handleActions } = useCreatePath({ mapRef: mapContext.mapRef });
 
   const { mapInteractions } = useModeRef();
   const { OpenMenu } = useMenuRef();
@@ -83,7 +84,31 @@ const SellerObserver = () => {
 
   const { open, isOpen } = useContextbarContext();
 
-  const { onClick, onLeftClick } = useClientActions();
+  const { onClick, onLeftClick, isOrderRelationVisible } = useClientActions();
+  const [activeOrderRelations, setActiveOrderRelations] = useState<Set<string>>(new Set());
+
+  const setOrderRelationActive = useCallback((key: string, active: boolean) => {
+    setActiveOrderRelations((prev) => {
+      const hasKey = prev.has(key);
+      if (active === hasKey) return prev;
+      const next = new Set(prev);
+      if (active) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  const clearOrderOverlays = useCallback(() => {
+    const store = sellerElements.current;
+    if (store) {
+      Object.keys(store).forEach((id) => {
+        removePathElementsById(sellerElements, id, 'clientToOrderPolylines');
+        removePathElementsById(sellerElements, id, 'relationOrderMarkers');
+        removePathElementsById(sellerElements, id, 'distanceTooltips');
+      });
+    }
+    setActiveOrderRelations(new Set());
+  }, [sellerElements, removePathElementsById]);
 
   const trackSeller = (route: ISSERoute) => {
     handleMarkers({
@@ -435,9 +460,34 @@ const SellerObserver = () => {
           },
           clickAction: () => {
             if (isGeorefEditing) return;
+            handleTooltips({
+              id: client.code,
+              latlng: { lat: storeCoords[0], lng: storeCoords[1] },
+              operation: 'remove',
+              tooltipMapRef: 'sellPointTooltips',
+              target: sellerElements,
+              content: '',
+            });
             onClick(getClientType(client), { polylines, keyNumber, client });
           },
           leftClickAction: (e) => {
+            handleTooltips({
+              id: client.code,
+              latlng: e?._latlng ?? { lat: storeCoords[0], lng: storeCoords[1] },
+              operation: 'remove',
+              tooltipMapRef: 'sellPointTooltips',
+              target: sellerElements,
+              content: '',
+            });
+
+            const relationData = { polylines, keyNumber, client };
+            const relationKey = `${keyNumber}:${client.code}`;
+            if (isOrderRelationVisible({ polylines, keyNumber })) {
+              onLeftClick(getClientType(client), relationData);
+              setOrderRelationActive(relationKey, false);
+              return;
+            }
+
             const originalEvent = e?.originalEvent as MouseEvent | undefined;
             OpenMenu({
               Component: ClientGeorefMenu,
@@ -454,8 +504,10 @@ const SellerObserver = () => {
                   elementsParentId: keyNumber,
                 },
                 relationLabel: 'Ver relación a órdenes',
-                onShowRelation: () =>
-                  onLeftClick(getClientType(client), { polylines, keyNumber, client }),
+                onShowRelation: () => {
+                  onLeftClick(getClientType(client), relationData);
+                  setOrderRelationActive(relationKey, true);
+                },
               },
             });
           },
@@ -486,7 +538,7 @@ const SellerObserver = () => {
             })
           }),
           Icon: {
-            size: isEditingThis ? 28 : isFocus ? 65 : 16,
+            size: isEditingThis || isFocus ? 65 : 16,
             iconUrl: getClientIcon(
               getClientType(client),
               (clFirstOrder
@@ -496,7 +548,8 @@ const SellerObserver = () => {
                   : '-:-:-'),
               formatMinutes(client.totalMinutes),
               isFocus || isEditingThis,
-              sellerColor
+              sellerColor,
+              isEditingThis,
             ),
             zIndexOffset: isEditingThis ? 20000 : undefined,
           },
@@ -520,6 +573,8 @@ const SellerObserver = () => {
     handleTooltips,
     onClick,
     onLeftClick,
+    isOrderRelationVisible,
+    setOrderRelationActive,
     sellers,
     sellerElements,
     OpenMenu,
@@ -569,6 +624,7 @@ const SellerObserver = () => {
   useEffect(() => {
     if (!enterprise.enterprise_id) return
     resetPathElements(sellerElements);
+    setActiveOrderRelations(new Set());
   }, [enterprise.enterprise_id, date]);
 
 
@@ -848,6 +904,12 @@ const SellerObserver = () => {
       <CustomModal />
       <CustomMenu />
       <GeoreferenceToolbar />
+      <RelationOverlaysBanner
+        count={activeOrderRelations.size}
+        singularLabel="relación a órdenes"
+        pluralLabel="relaciones a órdenes"
+        onClear={clearOrderOverlays}
+      />
       <MapContainer context={mapContext} centerOnUserGps={true} autoResize={true} />
     </div>
   );

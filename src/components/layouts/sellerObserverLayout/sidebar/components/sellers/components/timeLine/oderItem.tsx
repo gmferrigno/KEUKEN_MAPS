@@ -115,7 +115,7 @@ const OrderItem = (props: IOrderItem) => {
     return (
         <div ref={itemRef}>
             <div className={`
-                w-full h-[80px] flex items-center justify-between px-2 bg-primary-950/40 backdrop-blur-md rounded-dx border transition-all duration-150 shadow-xs
+                w-full min-h-[80px] flex items-center justify-between px-2 py-1.5 bg-primary-950/40 backdrop-blur-md rounded-dx border transition-all duration-150 shadow-xs
                 ${side ? 'flex-row-reverse' : 'flex-row'}
                 ${isHighlighted ? 'border-focus-300/90 shadow-md shadow-focus-500/20' : 'border-main/10'}
                 ${itsTimed ? 'animate-shadow-pulse' : ''} 
@@ -183,6 +183,12 @@ const OrderItem = (props: IOrderItem) => {
                         className={`text-xs text-main font-bold max-w-full truncate ${side ? 'text-end' : 'text-start'}`}>
                         {order.total ? <span className="text-focus-300 before:content-['$']">{formatMoney(order.total)}</span> : <span className="text-main/70 font-normal">{order.noSaleReason}</span>}
                     </p>
+                    {client != null && (
+                        <div className={`flex items-center gap-1.5 text-xs text-main/60 mt-0.5 ${side ? 'flex-row-reverse' : 'flex-row'}`}>
+                            <div className={`size-1.5 rounded-full shrink-0 ${client.visited ? 'bg-status-success' : 'bg-status-error'}`} />
+                            <span className="truncate">{client.visited ? 'VISITADO' : 'NO VISITADO'}</span>
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

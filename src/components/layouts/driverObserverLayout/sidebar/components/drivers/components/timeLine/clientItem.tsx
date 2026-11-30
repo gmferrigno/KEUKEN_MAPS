@@ -282,6 +282,17 @@ const ClientItem = ({
             ${formatMoney(invoiceTotal)}
           </span>
         </div>
+
+        <div className="flex items-center gap-1.5 text-xs text-main/60 mt-0.5">
+          <div
+            className={`size-1.5 rounded-full shrink-0 ${
+              client.isVisited ? 'bg-status-success' : 'bg-status-error'
+            }`}
+          />
+          <span className="truncate">
+            {client.isVisited ? 'VISITADO' : 'NO VISITADO'}
+          </span>
+        </div>
       </div>
     </div>
     </div>

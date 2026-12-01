@@ -99,7 +99,6 @@ const Item = (props: ISellerItem) => {
     const { clientIdsByDeliveryId, clientByDeliveryKey } = useAppSelector((state) => state.deliveryClients);
 
     const { watchList, animation } = useAppSelector((state) => state.drivers);
-    const { date } = useAppSelector((state) => state.sidebar);
     const [isPaused, setIsPaused] = useState<boolean>(false);
     const [colorF, setColorF] = useState<string>(color ?? indexToColor(id));
     const isFocus = useAppSelector(isFocussed(id));

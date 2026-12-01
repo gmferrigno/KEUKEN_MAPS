@@ -179,6 +179,9 @@ const isValidLatLng = (lat: number, lng: number) =>
 
 type PdfCircleMarker = L.CircleMarker & {
   options: L.CircleMarkerOptions & { pdfLabel?: string };
+  _renderer?: unknown;
+  _point?: { x: number; y: number };
+  _empty?: () => boolean;
 };
 
 /**
@@ -200,15 +203,18 @@ const createNumberedCircleMarker = (
   (marker as any)._updatePath = function updatePathWithLabel(this: PdfCircleMarker) {
     originalUpdatePath();
 
-    const renderer = this._renderer as any;
-    if (!renderer?._drawing || !renderer._ctx || !(this as any)._point) return;
-    if (typeof (this as any)._empty === 'function' && (this as any)._empty()) return;
+    const renderer = this._renderer as {
+      _drawing?: boolean;
+      _ctx?: CanvasRenderingContext2D;
+    } | undefined;
+    if (!renderer?._drawing || !renderer._ctx || !this._point) return;
+    if (typeof this._empty === 'function' && this._empty()) return;
 
     const labelText = this.options.pdfLabel || '';
     if (!labelText) return;
 
-    const ctx = renderer._ctx as CanvasRenderingContext2D;
-    const p = (this as any)._point as { x: number; y: number };
+    const ctx = renderer._ctx;
+    const p = this._point;
     const fontSize = labelText.length > 2 ? 8 : labelText.length > 1 ? 9 : 10;
 
     ctx.save();

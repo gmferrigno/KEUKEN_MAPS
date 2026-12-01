@@ -1,7 +1,7 @@
 import moment, { type Moment } from 'moment';
 import type { IFDeliveryClient, IFVisit } from '@repo/api-contracts/firebase';
 import { clientToOrder, type IClient, type TClientStatus } from '../types/sellerObserver/clients.types';
-import type { IOrder } from '../types/sellerObserver/sellers.types';
+import type { IGps, IOrder } from '../types/sellerObserver/sellers.types';
 import { getClientType, shouldListClientInTimeline } from './clientStatus';
 import {
   getDeliveryClientStatusBadges,
@@ -21,6 +21,44 @@ import {
   matchesVisitClient,
   resolveVisitForClient,
 } from '../../store/slices/driverObserver/visitsSlice';
+
+const formatBatteryLabel = (value: string | null | undefined): string => {
+  if (value == null || String(value).trim() === '') return '-%';
+  const raw = String(value).trim();
+  return raw.includes('%') ? raw : `${raw} %`;
+};
+
+const readAirplaneMode = (source: Record<string, unknown> | null | undefined): boolean | null => {
+  if (!source) return null;
+  const candidates = [
+    source.airplane_mode,
+    source.airplaneMode,
+    source.is_airplane_mode,
+    source.isAirplaneMode,
+    source.flight_mode,
+    source.flightMode,
+  ];
+  for (const value of candidates) {
+    if (typeof value === 'boolean') return value;
+    if (value === 1 || value === '1' || value === 'true') return true;
+    if (value === 0 || value === '0' || value === 'false') return false;
+  }
+  return null;
+};
+
+const buildDeviceStatusLabels = (opts: {
+  savingEnergyMode?: boolean | null;
+  airplaneMode?: boolean | null;
+  gpsOn?: boolean | null;
+}): string[] => {
+  const labels: string[] = [];
+  if (opts.savingEnergyMode) labels.push('Modo ahorro de energía');
+  if (opts.airplaneMode === true) labels.push('Modo avión ON');
+  if (opts.airplaneMode === false) labels.push('Modo avión OFF');
+  if (opts.gpsOn === true) labels.push('GPS prendido');
+  if (opts.gpsOn === false) labels.push('GPS apagado');
+  return labels;
+};
 
 const PDF_BADGE_COLOR_BY_CLASS: Record<string, string> = {
   'bg-status-success': '#0b7731',
@@ -68,13 +106,13 @@ const parseCoord = (value: unknown): number | null => {
   return n;
 };
 
-const getVisitDayKey = (raw: string | null | undefined) => {
+const getVisitDayKey = (raw: string | Date | null | undefined) => {
   if (!raw) return null;
   const day = moment(raw);
   return day.isValid() ? day.format('YYYY-MM-DD') : null;
 };
 
-const getVisitDayLabel = (raw: string | null | undefined) => {
+const getVisitDayLabel = (raw: string | Date | null | undefined) => {
   if (!raw) return null;
   const day = moment(raw);
   return day.isValid() ? day.format('DD/MM/YYYY') : null;
@@ -89,24 +127,71 @@ export const buildSellerTimelineForPdf = (
   orders: IOrder[],
   clients: IClient[],
   clientsBySeller: Record<number, IClient[]> | undefined,
-  sellerId: number
+  sellerId: number,
+  gpsEvents: IGps[] = []
 ): IPdfTimelineBundle => {
-  const orderEvents = orders.map((order) => ({ kind: 'order' as const, order }));
-  const clientEvents = clients
-    .filter(shouldListClientInTimeline)
-    .map((client) => ({ kind: 'order' as const, order: clientToOrder(client) }));
+  type SellerPdfEvent =
+    | { kind: 'order'; order: IOrder; at: number }
+    | { kind: 'gps'; gps: IGps; at: number };
 
-  const events = [...orderEvents, ...clientEvents].sort((a, b) => {
-    const aTime = a.order.t_created ? new Date(a.order.t_created).getTime() : Number.POSITIVE_INFINITY;
-    const bTime = b.order.t_created ? new Date(b.order.t_created).getTime() : Number.POSITIVE_INFINITY;
-    return aTime - bTime;
-  });
+  const orderEvents: SellerPdfEvent[] = orders.map((order) => ({
+    kind: 'order' as const,
+    order,
+    at: order.t_created ? new Date(order.t_created).getTime() : Number.POSITIVE_INFINITY,
+  }));
+  const clientEvents: SellerPdfEvent[] = clients
+    .filter(shouldListClientInTimeline)
+    .map((client) => {
+      const order = clientToOrder(client);
+      return {
+        kind: 'order' as const,
+        order,
+        at: order.t_created ? new Date(order.t_created).getTime() : Number.POSITIVE_INFINITY,
+      };
+    });
+  const gpsTimelineEvents: SellerPdfEvent[] = (gpsEvents || []).map((gps) => ({
+    kind: 'gps' as const,
+    gps,
+    at: gps.timestamp ? new Date(gps.timestamp).getTime() : Number.POSITIVE_INFINITY,
+  }));
+
+  const events = [...orderEvents, ...clientEvents, ...gpsTimelineEvents].sort(
+    (a, b) => a.at - b.at
+  );
 
   const timeline: IRoutePdfTimelineItem[] = [];
   const markers: IPdfMapPdvMarker[] = [];
   let previousDayKey: string | null = null;
+  let stopIndex = 0;
 
-  events.forEach(({ order }, index) => {
+  events.forEach((event) => {
+    if (event.kind === 'gps') {
+      const { gps } = event;
+      const visitAt = gps.timestamp || null;
+      const timeLabel = formatRouteTime(visitAt);
+      const currentDayKey = getVisitDayKey(visitAt);
+      const dayLabel = getVisitDayLabel(visitAt);
+      const daySeparatorLabel =
+        dayLabel && currentDayKey && previousDayKey && currentDayKey !== previousDayKey
+          ? dayLabel
+          : undefined;
+      if (currentDayKey) previousDayKey = currentDayKey;
+
+      timeline.push({
+        kind: 'gps',
+        time: timeLabel,
+        code: 'GPS',
+        name: gps.hasGps ? 'Conexión GPS establecida' : 'Conexión GPS interrumpida',
+        detail: gps.hasGps ? 'Dispositivo con señal' : 'Dispositivo sin señal',
+        batteryLabel: formatBatteryLabel(gps.battery),
+        deviceStatusLabels: buildDeviceStatusLabels({ gpsOn: Boolean(gps.hasGps) }),
+        daySeparatorLabel,
+      });
+      return;
+    }
+
+    const { order } = event;
+    stopIndex += 1;
     const client =
       clientsBySeller?.[sellerId]?.find(
         (cl) => Number(cl.code) === Number(order.clientData?.code)
@@ -126,13 +211,23 @@ export const buildSellerTimelineForPdf = (
         : undefined;
     if (currentDayKey) previousDayKey = currentDayKey;
 
+    const airplaneMode =
+      order.airplane_mode ??
+      readAirplaneMode(order as unknown as Record<string, unknown>);
+
     timeline.push({
+      kind: 'stop',
       time: timeLabel,
       duration: formatMinutes(client?.totalMinutes ?? 0),
       code: String(order.clientData?.code ?? '—'),
       name: order.clientData?.name || 'Sin nombre',
       detail,
       visitedLabel: client == null ? undefined : client.visited ? 'VISITADO' : 'NO VISITADO',
+      batteryLabel: formatBatteryLabel(order.battery),
+      deviceStatusLabels: buildDeviceStatusLabels({
+        savingEnergyMode: Boolean(order.saving_energy_mode),
+        airplaneMode,
+      }),
       daySeparatorLabel,
     });
 
@@ -149,7 +244,7 @@ export const buildSellerTimelineForPdf = (
       markers.push({
         lat,
         lng,
-        index: index + 1,
+        index: stopIndex,
         color: CLIENT_STATUS_COLORS[status] ?? '#0b7731',
         timeLabel: timeLabel !== '--:--:--' ? timeLabel : undefined,
       });
@@ -208,6 +303,12 @@ export const buildDriverTimelineForPdf = (
       matchesVisitClient(v.clientId, { id: client.id, clientId: client.clientId })
     );
     const hasVisit = Boolean(client.visitedAt) || visits.length > 0;
+    const metadataVisit = resolveVisitForClient(visitByKey, client.deliveryId, client);
+    const battery = metadataVisit?.metadata?.battery;
+    const savingEnergyMode = Boolean(metadataVisit?.metadata?.savingEnergyMode);
+    const airplaneMode = readAirplaneMode(
+      metadataVisit?.metadata as unknown as Record<string, unknown> | undefined
+    );
 
     const currentDayKey = getVisitDayKey(visitTime);
     const dayLabel = getVisitDayLabel(visitTime);
@@ -218,6 +319,7 @@ export const buildDriverTimelineForPdf = (
     if (currentDayKey) previousDayKey = currentDayKey;
 
     timeline.push({
+      kind: 'stop',
       time: timeLabel,
       duration: undefined,
       code: String(client.clientId || client.id || '—'),
@@ -226,6 +328,11 @@ export const buildDriverTimelineForPdf = (
       visitedLabel: client.isVisited || hasVisit ? 'VISITADO' : 'NO VISITADO',
       statusBadges: toPdfStatusBadges(client),
       rejectionDetail: toPdfRejectionDetail(client),
+      batteryLabel: formatBatteryLabel(battery),
+      deviceStatusLabels: buildDeviceStatusLabels({
+        savingEnergyMode,
+        airplaneMode,
+      }),
       daySeparatorLabel,
     });
 

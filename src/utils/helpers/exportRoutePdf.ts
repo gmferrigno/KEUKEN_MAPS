@@ -22,6 +22,12 @@ export interface IRoutePdfTimelineItem {
   rejectionDetail?: string;
   /** When the calendar day changes vs previous stop (e.g. "01/12/2026") */
   daySeparatorLabel?: string;
+  /** stop = cliente; gps = evento de conexión GPS */
+  kind?: 'stop' | 'gps';
+  /** e.g. "98.00 %" or "-%" */
+  batteryLabel?: string;
+  /** Device flags shown like the live timeline (ahorro, avión, GPS) */
+  deviceStatusLabels?: string[];
 }
 
 export interface IPdfMapPdvMarker {
@@ -344,6 +350,12 @@ export const captureLeafletMapImage = async (
       logging: false,
       backgroundColor: '#0b1c1f',
       scale: Math.min(2, window.devicePixelRatio || 1.5),
+      scrollX: 0,
+      scrollY: 0,
+      windowWidth: container.offsetWidth,
+      windowHeight: container.offsetHeight,
+      x: 0,
+      y: 0,
     });
 
     return canvas.toDataURL('image/jpeg', 0.9);
@@ -361,7 +373,24 @@ export const captureLeafletMapImage = async (
   }
 };
 
-export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<void> => {
+type PageMeta = { title: string; role: string; exportLabel: string };
+
+const safePdfFileName = (fileName?: string, title?: string) =>
+  (fileName || title || 'ruta')
+    .replace(/[^\w\-.# ]+/g, '')
+    .trim()
+    .replace(/\s+/g, '_') || 'ruta';
+
+/**
+ * Renders one person's route section into an existing jsPDF.
+ * Caller owns page creation: pass `startOnNewPage` when appending bulk sections.
+ */
+const renderRoutePdfSection = async (
+  doc: jsPDF,
+  params: IExportRoutePdfParams,
+  pageMetas: PageMeta[],
+  options?: { startOnNewPage?: boolean }
+): Promise<void> => {
   const {
     title,
     roleLabel,
@@ -373,10 +402,8 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
     exportTimeLabel,
     mapImageDataUrl,
     timeline,
-    fileName,
   } = params;
 
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 12;
@@ -394,6 +421,19 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
         ? `Reparto #${deliveryIds[0]}`
         : `Repartos: ${deliveryIds.map((id) => `#${id}`).join(', ')}`
       : null;
+
+  const registerCurrentPage = () => {
+    pageMetas[doc.getNumberOfPages() - 1] = {
+      title,
+      role,
+      exportLabel,
+    };
+  };
+
+  if (options?.startOnNewPage) {
+    doc.addPage();
+  }
+  registerCurrentPage();
 
   const drawBrandMark = (x: number, yTop: number, logoMm = 7): number => {
     const textX = logoDataUrl ? x + logoMm + 2 : x;
@@ -518,6 +558,7 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
   const ensureSpace = (needed: number) => {
     if (y + needed > contentBottom) {
       doc.addPage();
+      registerCurrentPage();
       y = drawContinuationHeader();
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
@@ -607,25 +648,31 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
       y += 7;
     };
 
-    timeline.forEach((item, index) => {
+    let stopCounter = 0;
+    timeline.forEach((item) => {
+      const isGps = item.kind === 'gps';
       const badgeCount = item.statusBadges?.length ?? 0;
+      const deviceCount = item.deviceStatusLabels?.length ?? 0;
       ensureSpace(
         16 +
           (badgeCount > 0 ? 6 : 0) +
           (item.rejectionDetail ? 4 : 0) +
-          (item.daySeparatorLabel ? 8 : 0)
+          (item.daySeparatorLabel ? 8 : 0) +
+          (item.batteryLabel || deviceCount > 0 ? 4 : 0)
       );
 
       if (item.daySeparatorLabel) {
         drawDaySeparator(item.daySeparatorLabel);
       }
 
+      if (!isGps) stopCounter += 1;
+
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9);
       doc.setTextColor(0);
-      doc.text(`${index + 1}. ${item.time}`, margin, y);
+      doc.text(isGps ? item.time : `${stopCounter}. ${item.time}`, margin, y);
 
-      if (item.duration) {
+      if (item.duration && !isGps) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
         doc.setTextColor(100);
@@ -633,17 +680,33 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
         doc.setTextColor(0);
       }
 
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
-      doc.setTextColor(180, 120, 40);
-      doc.text(`#${item.code}`, margin + 55, y);
-      doc.setTextColor(0);
+      if (isGps) {
+        const gpsOn = item.deviceStatusLabels?.includes('GPS prendido');
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.setTextColor(gpsOn ? 11 : 191, gpsOn ? 119 : 17, gpsOn ? 49 : 38);
+        doc.text('GPS', margin + 55, y);
+        doc.setTextColor(0);
 
-      const nameX = margin + 75;
-      const nameMax = pageWidth - margin - nameX;
-      doc.setFont('helvetica', 'normal');
-      const truncatedName = doc.splitTextToSize(item.name || '—', nameMax)[0] ?? '—';
-      doc.text(truncatedName, nameX, y);
+        const nameX = margin + 75;
+        const nameMax = pageWidth - margin - nameX;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9);
+        const truncatedName = doc.splitTextToSize(item.name || '—', nameMax)[0] ?? '—';
+        doc.text(truncatedName, nameX, y);
+      } else {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.setTextColor(180, 120, 40);
+        doc.text(`#${item.code}`, margin + 55, y);
+        doc.setTextColor(0);
+
+        const nameX = margin + 75;
+        const nameMax = pageWidth - margin - nameX;
+        doc.setFont('helvetica', 'normal');
+        const truncatedName = doc.splitTextToSize(item.name || '—', nameMax)[0] ?? '—';
+        doc.text(truncatedName, nameX, y);
+      }
       y += 5; // space before status badges
 
       if (item.statusBadges && item.statusBadges.length > 0) {
@@ -668,6 +731,20 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
         y += 3.4;
       }
 
+      const deviceBits = [
+        item.batteryLabel ? `Batería: ${item.batteryLabel}` : null,
+        ...(item.deviceStatusLabels || []),
+      ].filter(Boolean) as string[];
+      if (deviceBits.length > 0) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(7.5);
+        doc.setTextColor(13, 112, 130);
+        const deviceLine = deviceBits.join('  ·  ');
+        const deviceLines = doc.splitTextToSize(deviceLine, contentWidth - 8);
+        doc.text(deviceLines, margin + 4, y);
+        y += deviceLines.length * 3.2;
+      }
+
       doc.setTextColor(0);
       y += 1.2;
 
@@ -677,7 +754,26 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
     });
   }
 
-  const drawWatermark = () => {
+};
+
+const stampWatermarkAndFooter = async (
+  doc: jsPDF,
+  pageMetas: PageMeta[]
+): Promise<void> => {
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 12;
+  const logoDataUrl = await loadKeukenLogoPngDataUrl();
+  const totalPages = doc.getNumberOfPages();
+
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page);
+    const meta = pageMetas[page - 1] || {
+      title: 'Ruta',
+      role: 'Ruta',
+      exportLabel: moment().format('DD/MM/YYYY HH:mm:ss'),
+    };
+
     const supportsOpacity = Boolean((doc as any).GState);
     if (supportsOpacity) {
       doc.setGState(new (doc as any).GState({ opacity: 0.07 }));
@@ -701,7 +797,6 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(40);
-    // Without opacity API, use a very light teal so it stays readable as watermark
     doc.setTextColor(
       supportsOpacity ? 13 : 210,
       supportsOpacity ? 112 : 230,
@@ -715,14 +810,6 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
     if (supportsOpacity) {
       doc.setGState(new (doc as any).GState({ opacity: 1 }));
     }
-    doc.setTextColor(0);
-  };
-
-  // Stamp watermark + footer on every page after content is complete.
-  const totalPages = doc.getNumberOfPages();
-  for (let page = 1; page <= totalPages; page++) {
-    doc.setPage(page);
-    drawWatermark();
 
     const footerY = pageHeight - 7;
     doc.setDrawColor(220);
@@ -732,20 +819,213 @@ export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<voi
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
     doc.setTextColor(110);
-    doc.text(`Exportado: ${exportLabel}`, margin, footerY);
+    doc.text(`Exportado: ${meta.exportLabel}`, margin, footerY);
 
-    const centerBits = ['Mapas Keuken', title, role].filter(Boolean).join(' · ');
+    const centerBits = ['Mapas Keuken', meta.title, meta.role].filter(Boolean).join(' · ');
     doc.text(centerBits, pageWidth / 2, footerY, { align: 'center' });
 
-    doc.text(`Página ${page} de ${totalPages}`, pageWidth - margin, footerY, { align: 'right' });
+    doc.text(`Página ${page} de ${totalPages}`, pageWidth - margin, footerY, {
+      align: 'right',
+    });
     doc.setTextColor(0);
   }
+};
 
-  const safeName = (fileName || title || 'ruta')
-    .replace(/[^\w\-.# ]+/g, '')
-    .trim()
-    .replace(/\s+/g, '_');
-  doc.save(`${safeName || 'ruta'}.pdf`);
+/** Build a single-person route PDF without downloading. */
+export const buildRoutePdfDoc = async (
+  params: IExportRoutePdfParams
+): Promise<{ doc: jsPDF; fileName: string }> => {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageMetas: PageMeta[] = [];
+  await renderRoutePdfSection(doc, params, pageMetas);
+  await stampWatermarkAndFooter(doc, pageMetas);
+  return { doc, fileName: safePdfFileName(params.fileName, params.title) };
+};
+
+/** Build a multi-section PDF (one person per section, new page between them). */
+export const buildBulkRoutePdfDoc = async (
+  sections: IExportRoutePdfParams[],
+  bulkFileName?: string
+): Promise<{ doc: jsPDF; fileName: string }> => {
+  if (!sections.length) {
+    throw new Error('No hay rutas para exportar');
+  }
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageMetas: PageMeta[] = [];
+
+  for (let i = 0; i < sections.length; i++) {
+    await renderRoutePdfSection(doc, sections[i], pageMetas, {
+      startOnNewPage: i > 0,
+    });
+  }
+
+  await stampWatermarkAndFooter(doc, pageMetas);
+  return {
+    doc,
+    fileName: safePdfFileName(bulkFileName, `rutas_${sections.length}`),
+  };
+};
+
+export const exportRoutePdf = async (params: IExportRoutePdfParams): Promise<void> => {
+  const { doc, fileName } = await buildRoutePdfDoc(params);
+  doc.save(`${fileName}.pdf`);
+};
+
+export const exportBulkRoutePdf = async (
+  sections: IExportRoutePdfParams[],
+  bulkFileName?: string
+): Promise<void> => {
+  const { doc, fileName } = await buildBulkRoutePdfDoc(sections, bulkFileName);
+  doc.save(`${fileName}.pdf`);
+};
+
+export interface IOffscreenRouteMapParams {
+  /** Flat GPS track points (lat/lng). Prefer batches when available. */
+  fitPoints: [number, number][];
+  /** Trajectory segments with optional dashed style for unfaithful gaps */
+  batches?: Array<{ points: [number, number][]; dashed?: boolean }>;
+  color: string;
+  overlays?: IPdfMapOverlays;
+  width?: number;
+  height?: number;
+}
+
+/** Use the live MapView container size so PDF maps match on-screen aspect ratio. */
+const resolveOffscreenMapSize = (
+  width?: number,
+  height?: number
+): { width: number; height: number } => {
+  if (width && height && width > 0 && height > 0) {
+    return { width: Math.round(width), height: Math.round(height) };
+  }
+
+  const live = document.querySelector('.leaflet-container') as HTMLElement | null;
+  const liveW = live?.clientWidth ?? 0;
+  const liveH = live?.clientHeight ?? 0;
+
+  if (liveW >= 200 && liveH >= 150) {
+    // Cap width for html2canvas cost; keep MapView aspect ratio.
+    const maxW = 1400;
+    const outW = Math.min(maxW, liveW);
+    const outH = Math.round(outW * (liveH / liveW));
+    return { width: outW, height: Math.max(240, outH) };
+  }
+
+  // Fallback when MapView is not mounted yet.
+  const fallbackW = 1280;
+  return { width: fallbackW, height: Math.round(fallbackW * (9 / 16)) };
+};
+
+/**
+ * Captures a route map in a hidden Leaflet instance so the live UI map is untouched.
+ * Disables Leaflet CSS 3D transforms during capture — html2canvas otherwise skews the map.
+ */
+export const captureRouteMapOffscreen = async (
+  params: IOffscreenRouteMapParams
+): Promise<string> => {
+  const { width, height } = resolveOffscreenMapSize(params.width, params.height);
+  const color = params.color || '#0d7082';
+  const overlays = params.overlays || {};
+
+  // html2canvas misreads translate3d tile positioning as a tilted/skewed map.
+  const browser = (L as any).Browser as {
+    any3d?: boolean;
+    webkit3d?: boolean;
+    gecko3d?: boolean;
+    ie3d?: boolean;
+  };
+  const prev3d = {
+    any3d: browser.any3d,
+    webkit3d: browser.webkit3d,
+    gecko3d: browser.gecko3d,
+    ie3d: browser.ie3d,
+  };
+  browser.any3d = false;
+  browser.webkit3d = false;
+  browser.gecko3d = false;
+  browser.ie3d = false;
+
+  const host = document.createElement('div');
+  host.style.cssText = [
+    'position:fixed',
+    'left:-10000px',
+    'top:0',
+    `width:${width}px`,
+    `height:${height}px`,
+    'opacity:1',
+    'pointer-events:none',
+    'z-index:-1',
+    'transform:none',
+    'perspective:none',
+  ].join(';');
+  document.body.appendChild(host);
+
+  let map: LeafletMap | null = null;
+  try {
+    map = L.map(host, {
+      crs: L.CRS.EPSG3857,
+      zoomControl: false,
+      attributionControl: false,
+      preferCanvas: true,
+      fadeAnimation: false,
+      zoomAnimation: false,
+      markerZoomAnimation: false,
+      inertia: false,
+    });
+
+    // North-up top-down view — same plane as MapView (no bearing/tilt).
+    map.setView([-34.6, -58.4], 12, { animate: false });
+
+    const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      crossOrigin: true,
+    });
+    tileLayer.addTo(map);
+
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      tileLayer.once('load', done);
+      window.setTimeout(done, 2500);
+    });
+
+    const batches =
+      params.batches && params.batches.length > 0
+        ? params.batches
+        : params.fitPoints.length > 1
+          ? [{ points: params.fitPoints, dashed: false }]
+          : [];
+
+    for (const batch of batches) {
+      if (batch.points.length < 2) continue;
+      L.polyline(batch.points, {
+        color,
+        weight: 4,
+        opacity: 0.9,
+        dashArray: batch.dashed ? '6 8' : undefined,
+        interactive: false,
+      }).addTo(map);
+    }
+
+    map.invalidateSize(false);
+    return await captureLeafletMapImage(map, params.fitPoints, overlays);
+  } finally {
+    try {
+      map?.remove();
+    } catch {
+      // ignore
+    }
+    host.remove();
+    browser.any3d = prev3d.any3d;
+    browser.webkit3d = prev3d.webkit3d;
+    browser.gecko3d = prev3d.gecko3d;
+    browser.ie3d = prev3d.ie3d;
+  }
 };
 
 /** Seller route open/finished from close_date when available. */

@@ -19,15 +19,9 @@ import { getComposedStats } from "../../../../../../../store/selectors/stats.sel
 import Kpi from "./kpi";
 import DotsLoader from "../../../../../components/dotsLoader";
 import {
-    captureLeafletMapImage,
-    exportRoutePdf,
-    getRouteTimeRangeFromRoutes,
-    resolveSellerRouteStatusLabel,
-} from "../../../../../../../utils/helpers/exportRoutePdf";
-import {
-    buildSellerTimelineForPdf,
-    resolveExportTimeWindow,
-} from "../../../../../../../utils/helpers/buildTimelineForPdf";
+    exportSellerRoutePdf,
+    hasExportableRoute,
+} from "../../../../../../../utils/helpers/assembleRoutePdfExport";
 
 interface ISellerItem extends ISeller {
     isWatched: boolean;
@@ -215,73 +209,28 @@ const Item = (props: ISellerItem) => {
 
     const exportSellerPdf = async () => {
         if (isExportingPdf) return;
-        if (!hasRoute) {
+        if (!hasExportableRoute(routes)) {
             notify('El vendedor no posee ruta para exportar', 'WARN');
             return;
         }
 
         setIsExportingPdf(true);
         try {
-            if (!watchList.includes(seller)) {
-                dispatch(changeOneVisibility(seller));
-            }
-            if (!isFocus) {
-                dispatch(changeFocus(seller));
-            }
-
-            const routeRange = getRouteTimeRangeFromRoutes(routes);
-            const { startLabel, endLabel } = resolveExportTimeWindow({
+            const sellerMeta = sellerById[seller] ?? props;
+            await exportSellerRoutePdf({
+                sellerId: seller,
+                sellerName: sellerMeta?.sellerName || sellerName,
+                sellerMeta,
+                color: colorF || color || indexToColor(seller),
+                routes,
+                orders: sellerOrders.orders[seller] ?? [],
+                clients: clientsBySeller[seller] ?? [],
+                clientsBySeller,
+                gpsEvents: sellerGps.gps[seller] ?? [],
+                date,
                 overlayStart,
                 overlayEnd,
                 overlayVisible,
-                routeStart: routeRange.start,
-                routeEnd: routeRange.end,
-            });
-
-            const { timeline, markers } = buildSellerTimelineForPdf(
-                sellerOrders.orders[seller] ?? [],
-                clientsBySeller[seller] ?? [],
-                clientsBySeller,
-                seller
-            );
-
-            const routeColor = colorF || color || indexToColor(seller);
-            const startPt = points[0];
-            const endPt = points[points.length - 1];
-
-            const mapImageDataUrl = await captureLeafletMapImage(
-                mapRef.current,
-                points,
-                {
-                    pdvMarkers: markers,
-                    startPoint: startPt
-                        ? { lat: startPt[0], lng: startPt[1], color: routeColor }
-                        : null,
-                    actor: endPt
-                        ? {
-                            lat: endPt[0],
-                            lng: endPt[1],
-                            color: routeColor,
-                            label: String(seller),
-                            kind: 'seller',
-                        }
-                        : null,
-                }
-            );
-            const sellerMeta = sellerById[seller] ?? props;
-            const sellerLabel = sellerMeta?.sellerName || sellerName || `Vendedor ${seller}`;
-
-            await exportRoutePdf({
-                title: `${sellerLabel} #${seller}`,
-                roleLabel: 'Vendedor',
-                startTime: startLabel,
-                endTime: endLabel,
-                dateLabel: date ? moment(date).format('DD/MM/YYYY') : undefined,
-                routeStatusLabel: resolveSellerRouteStatusLabel(sellerMeta),
-                exportTimeLabel: moment().format('DD/MM/YYYY HH:mm:ss'),
-                mapImageDataUrl,
-                timeline,
-                fileName: `ruta_vendedor_${seller}_${moment(date).format('YYYYMMDD')}`,
             });
 
             notify('PDF exportado correctamente', 'INFO');

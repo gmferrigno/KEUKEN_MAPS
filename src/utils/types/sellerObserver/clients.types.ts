@@ -74,5 +74,6 @@ export const clientToOrder = (client: IClient): IOrder => {
         notInRadiusId: null,
         notInRadiusReason: null,
         saving_energy_mode: null,
+        airplane_mode: null,
     };
 };

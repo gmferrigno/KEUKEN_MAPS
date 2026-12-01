@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, type RefObject } from "react";
+﻿import { useEffect, useRef, useState, type RefObject } from "react";
 import { useAppSelector, useAppDispatch } from "../../../../../../store/hooks";
 import Item from "./components/item";
 import { changeAllVisibility, changeOneVisibility, changeFilteredList } from "../../../../../../store/slices/sellerObserver/sellersSlice";
@@ -7,11 +7,14 @@ import type { ISeller } from "../../../../../../utils/types/sellerObserver/selle
 import Empty from "../../../../../empty";
 import CustomConfirmableButton from "../../../../../customConfirmableButton";
 import useLabel from "../../../../../../utils/hooks/sidebar/useLabel";
-import { FilterIcon, NoWatchIcon, TrashcanIcon, WatchIcon } from '@repo/icons';
+import { FileIcon, FilterIcon, NoWatchIcon, TrashcanIcon, WatchIcon } from '@repo/icons';
 import type { ITag, ITagGroup } from "../../../../../../utils/types/tags.types";
 import Label from "../../../../../label";
 import { getTotalSelled } from "../../../../../../store/selectors/sellers.selector";
 import { formatMoney } from "../../../../../../utils/helpers/formatters";
+import { exportAllSellersRoutePdf } from "../../../../../../utils/helpers/assembleRoutePdfExport";
+import { useNotifyRef } from "../../../../../../utils/hooks/map/useContextRef";
+import { indexToColor } from "@repo/map-core";
 
 interface IProps {
     sidebarRef: RefObject<HTMLDivElement | null>;
@@ -20,7 +23,12 @@ interface IProps {
 
 const SellerSection = (props: IProps) => {
     const [searchValue, setSearchValue] = useState<string>('');
-    const { sellers, watchList, onlineStatus, sellerRoutes, filterList, loading } = useAppSelector((state) => state.sellers)
+    const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
+    const bulkAbortRef = useRef<AbortController | null>(null);
+    const { sellers, watchList, onlineStatus, sellerRoutes, filterList, loading, sellerOrders, sellerById, sellersUI, sellerGps } = useAppSelector((state) => state.sellers)
+    const { clientsBySeller } = useAppSelector((state) => state.clients);
+    const { date } = useAppSelector((state) => state.sidebar);
+    const notify = useNotifyRef();
 
     const totalSelled = useAppSelector(getTotalSelled());
 
@@ -115,6 +123,56 @@ const SellerSection = (props: IProps) => {
         initGroupTag(sellersTagList);
     }, [sellersTagList]);
 
+    useEffect(() => {
+        return () => {
+            bulkAbortRef.current?.abort();
+        };
+    }, []);
+
+    const exportVisibleSellersPdf = async () => {
+        if (bulkProgress) return;
+        if (watchedSellers.length === 0) {
+            notify('No hay vendedores visibles para exportar con los filtros actuales', 'WARN');
+            return;
+        }
+
+        const controller = new AbortController();
+        bulkAbortRef.current = controller;
+        setBulkProgress({ current: 0, total: watchedSellers.length, label: 'Preparando…' });
+
+        try {
+            const result = await exportAllSellersRoutePdf(
+                watchedSellers.map((seller) => ({
+                    sellerId: seller.seller,
+                    sellerName: seller.sellerName,
+                    sellerMeta: sellerById[seller.seller] ?? seller,
+                    color: sellersUI[seller.seller]?.color ?? seller.color ?? indexToColor(seller.seller),
+                    routes: sellerRoutes.routes[seller.seller],
+                    orders: sellerOrders.orders[seller.seller] ?? [],
+                    clients: clientsBySeller[seller.seller] ?? [],
+                    gpsEvents: sellerGps.gps[seller.seller] ?? [],
+                })),
+                { clientsBySeller, date },
+                {
+                    signal: controller.signal,
+                    onProgress: (progress) => setBulkProgress(progress),
+                }
+            );
+
+            const skippedMsg = result.skipped > 0 ? ` (${result.skipped} sin ruta)` : '';
+            notify(`PDF de ${result.exported} vendedores exportado${skippedMsg}`, 'INFO');
+        } catch (error: any) {
+            if (error?.name === 'AbortError') {
+                notify('Exportación cancelada', 'WARN');
+            } else {
+                notify(error?.message ?? 'No se pudo exportar el PDF de vendedores', 'ERROR');
+            }
+        } finally {
+            setBulkProgress(null);
+            bulkAbortRef.current = null;
+        }
+    };
+
     return (
         <ExpandibleList
             handleToggleVisibilities={handleToggleVisibilities}
@@ -197,6 +255,43 @@ const SellerSection = (props: IProps) => {
                         </div>
                     </div>
                 )}
+
+                <div className="my-2 px-0.5">
+                    <button
+                        type="button"
+                        title="Exportar a PDF los vendedores visibles con los filtros actuales"
+                        disabled={Boolean(bulkProgress) || watchedSellers.length === 0}
+                        onClick={exportVisibleSellersPdf}
+                        className={`${bulkProgress ? 'opacity-60 cursor-wait' : 'hover:bg-focus-300 cursor-pointer'} bg-focus-500 w-full p-2 rounded-dx text-variant shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
+                    >
+                        <FileIcon className="stroke-variant size-3.5" />
+                        <span className="text-xs font-semibold">
+                            {bulkProgress
+                                ? `Exportando ${bulkProgress.current}/${bulkProgress.total}: ${bulkProgress.label}`
+                                : `Exportar visibles (${watchedSellers.length})`}
+                        </span>
+                        {bulkProgress && (
+                            <span
+                                role="button"
+                                tabIndex={0}
+                                className="text-[10px] underline text-variant/80 ml-1"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    bulkAbortRef.current?.abort();
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.stopPropagation();
+                                        bulkAbortRef.current?.abort();
+                                    }
+                                }}
+                            >
+                                Cancelar
+                            </span>
+                        )}
+                    </button>
+                </div>
+
                 {filteredSellers.length ? (
                     watchedSellers.length > 0 ? (
                         watchedSellers

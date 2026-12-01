@@ -184,6 +184,8 @@ export interface IOrder {
     notInRadiusId: number | null;
     notInRadiusReason: string | null;
     saving_energy_mode: boolean | null;
+    /** Present when the mobile app reports airplane/flight mode */
+    airplane_mode?: boolean | null;
 }
 
 export interface IOrderItem {

@@ -24,16 +24,9 @@ import {
     selectVisitsByDeliveryId,
 } from "../../../../../../../store/slices/driverObserver/visitsSlice";
 import {
-    captureLeafletMapImage,
-    exportRoutePdf,
-    getRouteTimeRangeFromRoutes,
-    resolveDriverRouteStatusLabel,
-} from "../../../../../../../utils/helpers/exportRoutePdf";
-import {
-    buildDriverTimelineForPdf,
-    resolveExportTimeWindow,
-} from "../../../../../../../utils/helpers/buildTimelineForPdf";
-import moment from "moment";
+    exportDriverRoutePdf,
+    hasExportableRoute,
+} from "../../../../../../../utils/helpers/assembleRoutePdfExport";
 
 interface ISellerItem extends IMobileUser {
     isWatched: boolean;
@@ -244,83 +237,27 @@ const Item = (props: ISellerItem) => {
 
     const exportDriverPdf = async () => {
         if (isExportingPdf) return;
-        if (!hasRoute) {
+        if (!hasExportableRoute(routes)) {
             notify('El chofer no posee ruta para exportar', 'WARN');
             return;
         }
 
         setIsExportingPdf(true);
         try {
-            if (!watchList.includes(id)) {
-                dispatch(changeOneVisibility(id));
-            }
-            if (!isFocus) {
-                dispatch(changeFocus(id));
-            }
-
-            const routeRange = getRouteTimeRangeFromRoutes(routes);
-            const { startLabel, endLabel } = resolveExportTimeWindow({
+            await exportDriverRoutePdf({
+                driverId: id,
+                driverName: name,
+                color: colorF || color || indexToColor(id),
+                routes,
+                deliveries: driverDeliveries,
+                clientIdsByDeliveryId,
+                clientByDeliveryKey,
+                visitByKey,
+                visitsByDeliveryId,
+                date,
                 overlayStart,
                 overlayEnd,
                 overlayVisible,
-                routeStart: routeRange.start,
-                routeEnd: routeRange.end,
-            });
-
-            const clientsForPdf = driverDeliveries.flatMap((delivery) => {
-                const ids = clientIdsByDeliveryId[delivery.id] || [];
-                return ids
-                    .map((clientId) => clientByDeliveryKey[deliveryClientKey(delivery.id, clientId)])
-                    .filter(Boolean)
-                    .map((client) => ({ ...client!, deliveryId: delivery.id }));
-            });
-
-            const { timeline, markers } = buildDriverTimelineForPdf(
-                clientsForPdf,
-                visitByKey,
-                visitsByDeliveryId
-            );
-
-            const routeColor = colorF || color || indexToColor(id);
-            const startPt = points[0];
-            const endPt = points[points.length - 1];
-
-            const mapImageDataUrl = await captureLeafletMapImage(
-                mapRef.current,
-                points,
-                {
-                    pdvMarkers: markers,
-                    startPoint: startPt
-                        ? { lat: startPt[0], lng: startPt[1], color: routeColor }
-                        : null,
-                    actor: endPt
-                        ? {
-                            lat: endPt[0],
-                            lng: endPt[1],
-                            color: routeColor,
-                            label: String(id),
-                            kind: 'driver',
-                        }
-                        : null,
-                }
-            );
-
-            const deliveryIds = driverDeliveries
-                .map((d) => d.id)
-                .filter((deliveryId): deliveryId is number => deliveryId != null);
-
-            await exportRoutePdf({
-                title: `${name || 'Chofer'} #${id}`,
-                roleLabel: 'Repartidor',
-                startTime: startLabel,
-                endTime: endLabel,
-                dateLabel: date ? moment(date).format('DD/MM/YYYY') : undefined,
-                routeStatusLabel: resolveDriverRouteStatusLabel(driverDeliveries),
-                deliveryIds,
-                exportTimeLabel: moment().format('DD/MM/YYYY HH:mm:ss'),
-                mapImageDataUrl,
-                timeline,
-                fileName: `ruta_chofer_${id}_${moment(date).format('YYYYMMDD')}`,
             });
 
             notify('PDF exportado correctamente', 'INFO');

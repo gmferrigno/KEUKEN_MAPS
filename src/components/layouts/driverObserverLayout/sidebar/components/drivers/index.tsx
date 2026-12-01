@@ -1,17 +1,33 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { useAppSelector, useAppDispatch } from "../../../../../../store/hooks";
 import Item from "./components/item";
 import ExpandibleList from "../../../../../expandableList";
 import Empty from "../../../../../empty";
 import type { IMobileUser } from "../../../../../../utils/types/mobileUser.types";
 import { changeAllVisibility, changeFilteredList, changeOneVisibility, fetchAllLocationHistory } from "../../../../../../store/slices/driverObserver/driversSlice";
+import { FileIcon } from '@repo/icons';
+import { exportAllDriversRoutePdf } from "../../../../../../utils/helpers/assembleRoutePdfExport";
+import { useNotifyRef } from "../../../../../../utils/hooks/map/useContextRef";
+import { indexToColor } from "@repo/map-core";
+import {
+    selectVisitByDeliveryClientKey,
+    selectVisitsByDeliveryId,
+} from "../../../../../../store/slices/driverObserver/visitsSlice";
+
 interface IProps {
     sidebarRef: RefObject<HTMLDivElement | null>;
 }
 
 const DriverSection = (props: IProps) => {
     const [searchValue, setSearchValue] = useState<string>('');
-    const { drivers, watchList, driverRoutes, loading } = useAppSelector((state) => state.drivers)
+    const [bulkProgress, setBulkProgress] = useState<{ current: number; total: number; label: string } | null>(null);
+    const bulkAbortRef = useRef<AbortController | null>(null);
+    const { drivers, watchList, driverRoutes, loading, driversUI } = useAppSelector((state) => state.drivers)
+    const { deliveriesByDriverId } = useAppSelector((state) => state.deliveries);
+    const { clientIdsByDeliveryId, clientByDeliveryKey } = useAppSelector((state) => state.deliveryClients);
+    const visitByKey = useAppSelector(selectVisitByDeliveryClientKey);
+    const visitsByDeliveryId = useAppSelector(selectVisitsByDeliveryId);
+    const notify = useNotifyRef();
 
     const { enterprise } = useAppSelector((state) => state.user);
     const { date } = useAppSelector((state) => state.sidebar);
@@ -67,6 +83,59 @@ const DriverSection = (props: IProps) => {
         dispatch(changeFilteredList(filteredIds));
     }, [drivers]);
 
+    useEffect(() => {
+        return () => {
+            bulkAbortRef.current?.abort();
+        };
+    }, []);
+
+    const exportVisibleDriversPdf = async () => {
+        if (bulkProgress) return;
+        if (watchedSellers.length === 0) {
+            notify('No hay choferes visibles para exportar con la búsqueda actual', 'WARN');
+            return;
+        }
+
+        const controller = new AbortController();
+        bulkAbortRef.current = controller;
+        setBulkProgress({ current: 0, total: watchedSellers.length, label: 'Preparando…' });
+
+        try {
+            const result = await exportAllDriversRoutePdf(
+                watchedSellers.map((driver) => ({
+                    driverId: driver.id,
+                    driverName: driver.name,
+                    color: driversUI[driver.id]?.color ?? driver.color ?? indexToColor(driver.id),
+                    routes: driverRoutes.routes[driver.id],
+                    deliveries: deliveriesByDriverId[driver.id] ?? [],
+                })),
+                {
+                    clientIdsByDeliveryId,
+                    clientByDeliveryKey,
+                    visitByKey,
+                    visitsByDeliveryId,
+                    date,
+                },
+                {
+                    signal: controller.signal,
+                    onProgress: (progress) => setBulkProgress(progress),
+                }
+            );
+
+            const skippedMsg = result.skipped > 0 ? ` (${result.skipped} sin ruta)` : '';
+            notify(`PDF de ${result.exported} choferes exportado${skippedMsg}`, 'INFO');
+        } catch (error: any) {
+            if (error?.name === 'AbortError') {
+                notify('Exportación cancelada', 'WARN');
+            } else {
+                notify(error?.message ?? 'No se pudo exportar el PDF de choferes', 'ERROR');
+            }
+        } finally {
+            setBulkProgress(null);
+            bulkAbortRef.current = null;
+        }
+    };
+
     return (
         <ExpandibleList
             handleToggleVisibilities={handleToggleVisibilities}
@@ -79,6 +148,42 @@ const DriverSection = (props: IProps) => {
             isLoading={loading}
         >
             <div>
+                <div className="my-2 px-0.5">
+                    <button
+                        type="button"
+                        title="Exportar a PDF los choferes visibles con la búsqueda actual"
+                        disabled={Boolean(bulkProgress) || watchedSellers.length === 0}
+                        onClick={exportVisibleDriversPdf}
+                        className={`${bulkProgress ? 'opacity-60 cursor-wait' : 'hover:bg-focus-300 cursor-pointer'} bg-focus-500 w-full p-2 rounded-dx text-variant shadow-xs flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed`}
+                    >
+                        <FileIcon className="stroke-variant size-3.5" />
+                        <span className="text-xs font-semibold">
+                            {bulkProgress
+                                ? `Exportando ${bulkProgress.current}/${bulkProgress.total}: ${bulkProgress.label}`
+                                : `Exportar visibles (${watchedSellers.length})`}
+                        </span>
+                        {bulkProgress && (
+                            <span
+                                role="button"
+                                tabIndex={0}
+                                className="text-[10px] underline text-variant/80 ml-1"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    bulkAbortRef.current?.abort();
+                                }}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.stopPropagation();
+                                        bulkAbortRef.current?.abort();
+                                    }
+                                }}
+                            >
+                                Cancelar
+                            </span>
+                        )}
+                    </button>
+                </div>
+
                 {watchedSellers.length > 0 ? (
                     watchedSellers
                         .map((driver) => (

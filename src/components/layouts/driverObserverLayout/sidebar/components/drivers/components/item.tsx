@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 /* import StatusIcon from "./statusIcon"; */
 import { FileIcon, MapIcon, NoWatchIcon, PauseIcon, PlayIcon, StatusIcon, ThumbTackIcon, WatchIcon } from '@repo/icons';
-import { useCreatePath, useMapCore, useMapTime, indexToColor } from "@repo/map-core";
+import { useCreatePath, useMapCore, indexToColor } from "@repo/map-core";
 import { useAppDispatch, useAppSelector } from "../../../../../../../store/hooks";
 import { useMapDriverObserverContext, useModalRef, useNotifyRef } from "../../../../../../../utils/hooks/map/useContextRef";
 import DriverModal from "../../../../../../../pages/home/components/driverModal";
@@ -19,14 +19,7 @@ import { useContextbarContext } from "../../../../../../../utils/contexts/contex
 import TimeLine from "./timeLine";
 import type { IFDeliverie } from "@repo/api-contracts/firebase";
 import { deliveryClientKey } from "../../../../../../../store/slices/driverObserver/clientsSlice";
-import {
-    selectVisitByDeliveryClientKey,
-    selectVisitsByDeliveryId,
-} from "../../../../../../../store/slices/driverObserver/visitsSlice";
-import {
-    exportDriverRoutePdf,
-    hasExportableRoute,
-} from "../../../../../../../utils/helpers/assembleRoutePdfExport";
+import ExportRangeModal from "../../../../../../exportRangeModal";
 
 interface ISellerItem extends IMobileUser {
     isWatched: boolean;
@@ -106,18 +99,14 @@ const Item = (props: ISellerItem) => {
     const { clientIdsByDeliveryId, clientByDeliveryKey } = useAppSelector((state) => state.deliveryClients);
 
     const { watchList, animation } = useAppSelector((state) => state.drivers);
-    const visitByKey = useAppSelector(selectVisitByDeliveryClientKey);
-    const visitsByDeliveryId = useAppSelector(selectVisitsByDeliveryId);
     const { date } = useAppSelector((state) => state.sidebar);
     const [isPaused, setIsPaused] = useState<boolean>(false);
-    const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
     const [colorF, setColorF] = useState<string>(color ?? indexToColor(id));
     const isFocus = useAppSelector(isFocussed(id));
     const dispatch = useAppDispatch();
     const notify = useNotifyRef();
     const { OpenModal } = useModalRef();
     const { fitCoordinates } = useMapCore();
-    const { startTime: overlayStart, endTime: overlayEnd, isVisible: overlayVisible } = useMapTime();
 
     const handleToggleTimeLine = (delivery: IFDeliverie) => {
         const deliveryKey = `delivery-timeline-${delivery.id}`;
@@ -235,37 +224,28 @@ const Item = (props: ISellerItem) => {
         dispatch(setIsAnimating({ isAnimating: false, driverAnimated: null }));
     }, [dispatch, id, driverElements, routes, snakePolyLines]);
 
-    const exportDriverPdf = async () => {
-        if (isExportingPdf) return;
-        if (!hasExportableRoute(routes)) {
-            notify('El chofer no posee ruta para exportar', 'WARN');
-            return;
-        }
-
-        setIsExportingPdf(true);
-        try {
-            await exportDriverRoutePdf({
+    const exportDriverPdf = () => {
+        OpenModal({
+            Component: ExportRangeModal,
+            props: {
+                kind: 'driver' as const,
+                enterpriseId: enterprise.enterprise_id,
                 driverId: id,
                 driverName: name,
                 color: colorF || color || indexToColor(id),
-                routes,
-                deliveries: driverDeliveries,
-                clientIdsByDeliveryId,
-                clientByDeliveryKey,
-                visitByKey,
-                visitsByDeliveryId,
-                date,
-                overlayStart,
-                overlayEnd,
-                overlayVisible,
-            });
-
-            notify('PDF exportado correctamente', 'INFO');
-        } catch (error: any) {
-            notify(error?.message ?? 'No se pudo exportar el PDF', 'ERROR');
-        } finally {
-            setIsExportingPdf(false);
-        }
+                onDone: (result: { exported: number; skippedEmpty: number }) => {
+                    const skipped =
+                        result.skippedEmpty > 0
+                            ? ` (${result.skippedEmpty} día${result.skippedEmpty === 1 ? '' : 's'} sin ruta)`
+                            : '';
+                    notify(
+                        `PDF exportado: ${result.exported} día${result.exported === 1 ? '' : 's'}${skipped}`,
+                        'INFO'
+                    );
+                },
+                onError: (message: string) => notify(message, 'WARN'),
+            },
+        });
     };
 
     useEffect(() => {
@@ -540,9 +520,8 @@ const Item = (props: ISellerItem) => {
                             <button
                                 type="button"
                                 title="Exportar ruta y timeline a PDF"
-                                disabled={isExportingPdf}
                                 onClick={exportDriverPdf}
-                                className={`${isExportingPdf ? 'opacity-60 cursor-wait' : 'hover:bg-focus-300 cursor-pointer'} bg-focus-500 w-fit p-2.5 rounded-dx text-variant shadow-xs flex justify-between items-center transition-colors`}
+                                className="hover:bg-focus-300 cursor-pointer bg-focus-500 w-fit p-2.5 rounded-dx text-variant shadow-xs flex justify-between items-center transition-colors"
                             >
                                 <FileIcon className="stroke-variant size-3.5" />
                             </button>

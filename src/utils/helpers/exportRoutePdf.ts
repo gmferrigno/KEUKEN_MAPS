@@ -28,6 +28,8 @@ export interface IRoutePdfTimelineItem {
   batteryLabel?: string;
   /** Device flags shown like the live timeline (ahorro, avión, GPS) */
   deviceStatusLabels?: string[];
+  /** Seller no-sale reason (MNV) — distinct from sale amount in `detail` */
+  noSaleReason?: string;
 }
 
 export interface IPdfMapPdvMarker {
@@ -578,29 +580,31 @@ const renderRoutePdfSection = async (
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   };
 
+  /** Draws status chips. `startY` = chip top. Returns y at chip bottom. */
   const drawStatusBadges = (
     badges: IPdfTimelineStatusBadge[],
     startX: number,
-    startY: number
+    startY: number,
+    maxX = pageWidth - margin
   ): number => {
-    let cx = startX;
-    let cy = startY;
-    const maxX = pageWidth - margin;
     const chipH = 4.2;
-    const gap = 1.4;
-    const chipTopOffset = 2.9; // rect starts above text baseline
+    const gapX = 3.2;
+    const gapY = 1.6;
+    const padX = 1.8;
+    const chipTopOffset = 3; // text baseline relative to chip top
+    let cx = startX;
+    let cy = startY + chipTopOffset;
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
+    doc.setFontSize(6.5);
 
     for (const badge of badges) {
-      const padX = 1.6;
       const textW = doc.getTextWidth(badge.label);
       const chipW = textW + padX * 2;
 
       if (cx + chipW > maxX && cx > startX) {
         cx = startX;
-        cy += chipH + 1.8; // a bit more interline between wrapped badge rows
+        cy += chipH + gapY;
       }
 
       const [r, g, b] = hexToRgb(badge.color);
@@ -608,13 +612,11 @@ const renderRoutePdfSection = async (
       doc.roundedRect(cx, cy - chipTopOffset, chipW, chipH, 1, 1, 'F');
       doc.setTextColor(255, 255, 255);
       doc.text(badge.label, cx + padX, cy);
-      cx += chipW + gap;
+      cx += chipW + gapX;
     }
 
     doc.setTextColor(0);
-    // Next content sits one interline below the chip bottom (not far below)
-    const chipBottom = cy - chipTopOffset + chipH;
-    return chipBottom + 3.2;
+    return cy - chipTopOffset + chipH;
   };
 
   if (timeline.length === 0) {
@@ -648,17 +650,33 @@ const renderRoutePdfSection = async (
       y += 7;
     };
 
+    // 3-column compact row: time | client | amount/MNV
+    // Drivers: badges share the 2nd line (right of meta) to use empty space under col2/col3
+    const col1X = margin;
+    const col2X = margin + 42;
+    const col3X = margin + 128;
+    const col2W = col3X - col2X - 2;
+    const col3W = pageWidth - margin - col3X;
+    const padBeforeDivider = 3.2; // keep text/chips clear of the row line
+    const padAfterDivider = 2.2;
+
     let stopCounter = 0;
     timeline.forEach((item) => {
       const isGps = item.kind === 'gps';
-      const badgeCount = item.statusBadges?.length ?? 0;
-      const deviceCount = item.deviceStatusLabels?.length ?? 0;
+      const badges = item.statusBadges ?? [];
+      const badgeCount = badges.length;
+      const hasMeta =
+        Boolean(item.visitedLabel) ||
+        Boolean(item.batteryLabel) ||
+        (!isGps && (item.deviceStatusLabels?.length ?? 0) > 0);
       ensureSpace(
-        16 +
-          (badgeCount > 0 ? 6 : 0) +
+        8 +
+          (hasMeta || badgeCount > 0 ? 6 : 0) +
+          (badgeCount > 2 ? 5 : 0) +
           (item.rejectionDetail ? 4 : 0) +
           (item.daySeparatorLabel ? 8 : 0) +
-          (item.batteryLabel || deviceCount > 0 ? 4 : 0)
+          padBeforeDivider +
+          padAfterDivider
       );
 
       if (item.daySeparatorLabel) {
@@ -666,91 +684,113 @@ const renderRoutePdfSection = async (
       }
 
       if (!isGps) stopCounter += 1;
+      const rowTop = y;
 
+      // —— Row 1 Col 1: index + time (+ duration, clipped to col1)
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(9);
+      doc.setFontSize(8.5);
       doc.setTextColor(0);
-      doc.text(isGps ? item.time : `${stopCounter}. ${item.time}`, margin, y);
-
+      const timeText = isGps ? item.time : `${stopCounter}. ${item.time}`;
+      doc.text(timeText, col1X, rowTop);
       if (item.duration && !isGps) {
+        const timeW = doc.getTextWidth(timeText);
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8);
-        doc.setTextColor(100);
-        doc.text(`  (${item.duration})`, margin + 22, y);
+        doc.setFontSize(6.5);
+        doc.setTextColor(110);
+        const durLabel = `(${item.duration})`;
+        const durMax = Math.max(8, col2X - col1X - timeW - 1);
+        const durTxt = doc.splitTextToSize(` ${durLabel}`, durMax)[0] ?? ` ${durLabel}`;
+        doc.text(durTxt, col1X + timeW, rowTop);
         doc.setTextColor(0);
       }
 
+      // —— Row 1 Col 2: code + name (or GPS)
       if (isGps) {
         const gpsOn = item.deviceStatusLabels?.includes('GPS prendido');
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(8);
         doc.setTextColor(gpsOn ? 11 : 191, gpsOn ? 119 : 17, gpsOn ? 49 : 38);
-        doc.text('GPS', margin + 55, y);
+        doc.text('GPS', col2X, rowTop);
         doc.setTextColor(0);
-
-        const nameX = margin + 75;
-        const nameMax = pageWidth - margin - nameX;
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        const truncatedName = doc.splitTextToSize(item.name || '—', nameMax)[0] ?? '—';
-        doc.text(truncatedName, nameX, y);
+        doc.setFontSize(8);
+        const gpsName = doc.splitTextToSize(item.name || '—', col2W)[0] ?? '—';
+        doc.text(gpsName, col2X + 12, rowTop);
       } else {
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(9);
+        doc.setFontSize(8);
         doc.setTextColor(180, 120, 40);
-        doc.text(`#${item.code}`, margin + 55, y);
+        const codeLabel = `#${item.code}`;
+        doc.text(codeLabel, col2X, rowTop);
+        const codeW = doc.getTextWidth(codeLabel) + 1.5;
         doc.setTextColor(0);
-
-        const nameX = margin + 75;
-        const nameMax = pageWidth - margin - nameX;
         doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8);
+        const nameMax = Math.max(20, col2W - codeW);
         const truncatedName = doc.splitTextToSize(item.name || '—', nameMax)[0] ?? '—';
-        doc.text(truncatedName, nameX, y);
-      }
-      y += 5; // space before status badges
-
-      if (item.statusBadges && item.statusBadges.length > 0) {
-        y = drawStatusBadges(item.statusBadges, margin + 4, y);
+        doc.text(truncatedName, col2X + codeW, rowTop);
       }
 
-      doc.setFont('helvetica', 'normal');
+      // —— Row 1 Col 3: amount / MNV / detail
+      doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
-      doc.setTextColor(60);
-      const detailLine = [item.detail, item.visitedLabel].filter(Boolean).join('  ·  ');
-      if (detailLine) {
-        const detailLines = doc.splitTextToSize(detailLine, contentWidth - 8);
-        doc.text(detailLines, margin + 4, y);
-        y += detailLines.length * 3.4;
+      if (item.noSaleReason) {
+        doc.setTextColor(184, 134, 11);
+        const mnvLabel = `MNV: ${item.noSaleReason}`;
+        const mnv = doc.splitTextToSize(mnvLabel, col3W)[0] ?? mnvLabel;
+        doc.text(mnv, col3X, rowTop);
+      } else if (item.detail) {
+        doc.setTextColor(13, 112, 130);
+        const detailTxt = doc.splitTextToSize(item.detail, col3W)[0] ?? item.detail;
+        doc.text(detailTxt, col3X, rowTop);
+      }
+      doc.setTextColor(0);
+
+      // —— Row 2: meta (left) + badges (right, under empty col2/col3 space)
+      const metaBits = [
+        item.visitedLabel,
+        item.batteryLabel ? `Bat ${item.batteryLabel}` : null,
+        ...(isGps ? [] : item.deviceStatusLabels || []),
+      ].filter(Boolean) as string[];
+
+      const row2Y = rowTop + 3.6;
+      let contentBottom = rowTop + 1.2; // extent of row-1 text
+
+      if (metaBits.length > 0) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.setTextColor(90);
+        // When badges share the line, keep meta in col1; otherwise use col1+col2
+        const metaMaxW = badgeCount > 0 ? col2X - col1X - 2 : col3X - col1X - 2;
+        const metaLines = doc.splitTextToSize(metaBits.join(' · '), Math.max(24, metaMaxW));
+        doc.text(metaLines, col1X, row2Y);
+        // approx text bottom (baseline + descenders)
+        contentBottom = Math.max(contentBottom, row2Y + (metaLines.length - 1) * 2.8 + 1.4);
+      }
+
+      if (badgeCount > 0) {
+        // Sit chips on the same band as meta — fill space under name/amount
+        const chipTop = row2Y - 2.2;
+        const chipBottom = drawStatusBadges(badges, col2X, chipTop, pageWidth - margin);
+        contentBottom = Math.max(contentBottom, chipBottom);
       }
 
       if (item.rejectionDetail) {
+        const rejY = contentBottom + 2.4;
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8);
+        doc.setFontSize(7);
         doc.setTextColor(191, 17, 38);
-        doc.text(item.rejectionDetail, margin + 4, y);
-        y += 3.4;
-      }
-
-      const deviceBits = [
-        item.batteryLabel ? `Batería: ${item.batteryLabel}` : null,
-        ...(item.deviceStatusLabels || []),
-      ].filter(Boolean) as string[];
-      if (deviceBits.length > 0) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(7.5);
-        doc.setTextColor(13, 112, 130);
-        const deviceLine = deviceBits.join('  ·  ');
-        const deviceLines = doc.splitTextToSize(deviceLine, contentWidth - 8);
-        doc.text(deviceLines, margin + 4, y);
-        y += deviceLines.length * 3.2;
+        const rej = doc.splitTextToSize(item.rejectionDetail, contentWidth)[0] ?? item.rejectionDetail;
+        doc.text(rej, col1X, rejY);
+        contentBottom = rejY + 1.2;
       }
 
       doc.setTextColor(0);
-      y += 1.2;
-
+      y = contentBottom + padBeforeDivider;
       doc.setDrawColor(230);
+      doc.setLineWidth(0.2);
       doc.line(margin, y, pageWidth - margin, y);
-      y += 2.8;
+      y += padAfterDivider;
     });
   }
 

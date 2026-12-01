@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import type { IRoute, ISeller, TConnectionStatus } from "../../../../../../../utils/types/sellerObserver/sellers.types";
 /* import StatusIcon from "./statusIcon"; */
 import { FileIcon, MapIcon, NoWatchIcon, PauseIcon, PlayIcon, StatusIcon, ThumbTackIcon, WatchIcon } from '@repo/icons';
-import { useCreatePath, useMapCore, useMapTime, indexToColor } from "@repo/map-core";
+import { useCreatePath, useMapCore, indexToColor } from "@repo/map-core";
 import { useAppDispatch, useAppSelector } from "../../../../../../../store/hooks";
 import { getValhallaRoute } from "../../../../../../../services/locations.service";
 import moment from "moment";
@@ -18,10 +18,7 @@ import SellerModal from "../../../../../../../pages/home/components/sellerModal"
 import { getComposedStats } from "../../../../../../../store/selectors/stats.selector";
 import Kpi from "./kpi";
 import DotsLoader from "../../../../../components/dotsLoader";
-import {
-    exportSellerRoutePdf,
-    hasExportableRoute,
-} from "../../../../../../../utils/helpers/assembleRoutePdfExport";
+import ExportRangeModal from "../../../../../../exportRangeModal";
 
 interface ISellerItem extends ISeller {
     isWatched: boolean;
@@ -76,13 +73,11 @@ const Item = (props: ISellerItem) => {
 
     const { sellerOrders, watchList, animation, sellerGps, sellerById } = useAppSelector((state) => state.sellers);
     const [isPaused, setIsPaused] = useState<boolean>(false);
-    const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
     const [colorF, setColorF] = useState<string>(color ?? indexToColor(seller));
     const isFocus = useAppSelector(isFocussed(seller));
     const dispatch = useAppDispatch();
     const notify = useNotifyRef();
     const { fitCoordinates } = useMapCore();
-    const { startTime: overlayStart, endTime: overlayEnd, isVisible: overlayVisible } = useMapTime();
 
     const imAnimated = animation.isAnimating && animation.sellerAnimated === seller;
 
@@ -207,38 +202,29 @@ const Item = (props: ISellerItem) => {
         }
     };
 
-    const exportSellerPdf = async () => {
-        if (isExportingPdf) return;
-        if (!hasExportableRoute(routes)) {
-            notify('El vendedor no posee ruta para exportar', 'WARN');
-            return;
-        }
-
-        setIsExportingPdf(true);
-        try {
-            const sellerMeta = sellerById[seller] ?? props;
-            await exportSellerRoutePdf({
+    const exportSellerPdf = () => {
+        const sellerMeta = sellerById[seller] ?? props;
+        OpenModal({
+            Component: ExportRangeModal,
+            props: {
+                kind: 'seller' as const,
+                enterpriseId: enterprise.enterprise_id,
                 sellerId: seller,
                 sellerName: sellerMeta?.sellerName || sellerName,
-                sellerMeta,
                 color: colorF || color || indexToColor(seller),
-                routes,
-                orders: sellerOrders.orders[seller] ?? [],
-                clients: clientsBySeller[seller] ?? [],
-                clientsBySeller,
-                gpsEvents: sellerGps.gps[seller] ?? [],
-                date,
-                overlayStart,
-                overlayEnd,
-                overlayVisible,
-            });
-
-            notify('PDF exportado correctamente', 'INFO');
-        } catch (error: any) {
-            notify(error?.message ?? 'No se pudo exportar el PDF', 'ERROR');
-        } finally {
-            setIsExportingPdf(false);
-        }
+                onDone: (result: { exported: number; skippedEmpty: number }) => {
+                    const skipped =
+                        result.skippedEmpty > 0
+                            ? ` (${result.skippedEmpty} día${result.skippedEmpty === 1 ? '' : 's'} sin ruta)`
+                            : '';
+                    notify(
+                        `PDF exportado: ${result.exported} día${result.exported === 1 ? '' : 's'}${skipped}`,
+                        'INFO'
+                    );
+                },
+                onError: (message: string) => notify(message, 'WARN'),
+            },
+        });
     };
 
     const goToPolyline = () => {
@@ -461,9 +447,8 @@ const Item = (props: ISellerItem) => {
                             <button
                                 type="button"
                                 title="Exportar ruta y timeline a PDF"
-                                disabled={isExportingPdf}
                                 onClick={exportSellerPdf}
-                                className={`${isExportingPdf ? 'opacity-60 cursor-wait' : 'hover:bg-focus-300 cursor-pointer'} bg-focus-500 w-fit p-2.5 rounded-dx text-variant shadow-xs flex justify-between items-center transition-colors`}
+                                className="hover:bg-focus-300 cursor-pointer bg-focus-500 w-fit p-2.5 rounded-dx text-variant shadow-xs flex justify-between items-center transition-colors"
                             >
                                 <FileIcon className="stroke-variant size-3.5" />
                             </button>

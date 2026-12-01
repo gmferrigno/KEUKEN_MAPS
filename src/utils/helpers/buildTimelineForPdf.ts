@@ -199,9 +199,11 @@ export const buildSellerTimelineForPdf = (
 
     const visitAt = order.t_created || client?.visits?.[0]?.start || null;
     const timeLabel = formatRouteTime(visitAt);
-    const detail = order.total
-      ? `$${formatMoney(order.total)}`
-      : order.noSaleReason || 'Sin pedido';
+    const hasSale = Boolean(order.total);
+    const noSaleReason = !hasSale
+      ? (order.noSaleReason?.trim() || 'Sin pedido')
+      : undefined;
+    const detail = hasSale ? `$${formatMoney(order.total)}` : '';
 
     const currentDayKey = getVisitDayKey(visitAt);
     const dayLabel = getVisitDayLabel(visitAt);
@@ -222,6 +224,7 @@ export const buildSellerTimelineForPdf = (
       code: String(order.clientData?.code ?? '—'),
       name: order.clientData?.name || 'Sin nombre',
       detail,
+      noSaleReason,
       visitedLabel: client == null ? undefined : client.visited ? 'VISITADO' : 'NO VISITADO',
       batteryLabel: formatBatteryLabel(order.battery),
       deviceStatusLabels: buildDeviceStatusLabels({

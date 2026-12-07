@@ -8,11 +8,9 @@ import './styles/theme.css'
 
 import '@repo/map-core/styles.css';
 
-import esMessages from "devextreme/localization/messages/es.json";
-import { locale, loadMessages } from "devextreme/localization";
+import { initDevExtremeLocalization } from '@repo/i18n/devextreme';
 
-loadMessages(esMessages);
-locale("es");
+initDevExtremeLocalization('es');
 
 const MAP_THEMES = [
   { id: 'map-dark', dx: '/dx.map-dark.css', label: 'Map Dark', type: 'dark' as const },

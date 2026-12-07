@@ -18,6 +18,7 @@
     "@repo/devextreme": "workspace:*",
     "@repo/firebase-services": "workspace:*",
     "@repo/icons": "workspace:*",
+    "@repo/i18n": "workspace:*",
     "@repo/map-core": "workspace:*",
     "@repo/ui": "workspace:*",
     "@tailwindcss/vite": "4.1.11",

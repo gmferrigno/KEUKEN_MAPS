@@ -33,7 +33,7 @@ const ClientColorModeSelector = () => {
 
     return (
         <ColorModeSelector
-            title="Colores de clientes"
+            title="Indicadores de Pdv's en el mapa"
             value={colorMode}
             modes={MODES}
             legend={LEGEND}

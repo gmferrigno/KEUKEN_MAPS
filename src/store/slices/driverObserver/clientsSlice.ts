@@ -5,6 +5,7 @@ import type { IFDeliverie, IFDeliveryClient } from '@repo/api-contracts/firebase
 import { selectVisibleDeliveries } from './deliveriesSlice';
 import { changeEnterprise } from '../userSlice';
 import { changeDate } from '../sidebarSlice';
+import type { TDeliveryClientColorMode } from '../../../utils/helpers/deliveryClientStatus';
 
 export const deliveryClientKey = (
   deliveryId: number | string,
@@ -16,6 +17,7 @@ export interface IDeliveryClientsState {
   clientById: Record<number, IFDeliveryClient>;
   clientByDeliveryKey: Record<string, IFDeliveryClient>;
   clientIdsByDeliveryId: Record<number, number[]>;
+  colorMode: TDeliveryClientColorMode;
   loading: boolean;
   error: string | null;
 }
@@ -41,9 +43,15 @@ const initialState: IDeliveryClientsState = {
   clientById: {},
   clientByDeliveryKey: {},
   clientIdsByDeliveryId: {},
+  colorMode: 'STATUS',
   loading: false,
   error: null,
 };
+
+const resetKeepingColorMode = (state: IDeliveryClientsState): IDeliveryClientsState => ({
+  ...initialState,
+  colorMode: state.colorMode,
+});
 
 export const fetchClientsByDeliveries = createAsyncThunk<
   IFetchClientsByDeliveriesResponse,
@@ -137,7 +145,10 @@ export const deliveryClientsSlice = createSlice({
   name: 'deliveryClients',
   initialState,
   reducers: {
-    resetDeliveryClients: () => initialState,
+    resetDeliveryClients: resetKeepingColorMode,
+    setDeliveryClientColorMode(state, action: PayloadAction<TDeliveryClientColorMode>) {
+      state.colorMode = action.payload;
+    },
     setDeliveryClients(state, action: PayloadAction<ISetDeliveryClientsPayload>) {
       state.clients = action.payload.clients;
       state.clientById = action.payload.clientById;
@@ -173,8 +184,8 @@ export const deliveryClientsSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(changeEnterprise, () => initialState)
-      .addCase(changeDate, () => initialState)
+      .addCase(changeEnterprise, resetKeepingColorMode)
+      .addCase(changeDate, resetKeepingColorMode)
       .addCase(fetchClientsByDeliveries.pending, (state) => {
         state.loading = true;
         state.error = null;
@@ -197,6 +208,7 @@ export const {
   resetDeliveryClients,
   setDeliveryClients,
   updateDeliveryClientLocationLocal,
+  setDeliveryClientColorMode,
 } = deliveryClientsSlice.actions;
 
 export const selectDeliveryClients = (state: RootState) => state.deliveryClients.clients;

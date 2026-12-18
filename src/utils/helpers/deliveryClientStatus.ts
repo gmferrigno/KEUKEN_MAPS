@@ -114,3 +114,51 @@ export const getDeliveryClientStatusBadges = (
 
   return [delivery, getCollectionStatusBadge(client.collectionStatus)];
 };
+
+export type TDeliveryClientColorMode = 'STATUS' | 'DELIVERY' | 'VISIT' | 'COLLECTION';
+
+export const DELIVERY_CLIENT_COLORS = {
+  OK: '#0b7731',
+  PARTIAL: '#e7c712',
+  BAD: '#bf1126',
+  PENDING: '#777778',
+  FORWARDED: '#7C3AED',
+} as const;
+
+/**
+ * Color de fondo del marker de cliente de reparto según el modo:
+ * STATUS = completado / pendiente;
+ * DELIVERY = reprogramado / entregado / parcial / rechazado / pendiente;
+ * VISIT = visitado / no visitado (completado cuenta como visitado);
+ * COLLECTION = reprogramado / cobrado / parcial / pendiente.
+ * Reprogramado (status FORWARDED) tiene prioridad, igual que en los badges.
+ */
+export const getDeliveryClientColor = (
+  client: IFDeliveryClient,
+  mode: TDeliveryClientColorMode
+): string => {
+  const { OK, PARTIAL, BAD, PENDING, FORWARDED } = DELIVERY_CLIENT_COLORS;
+  const isForwarded = normalize(client.status) === 'FORWARDED';
+
+  switch (mode) {
+    case 'DELIVERY': {
+      if (isForwarded) return FORWARDED;
+      const status = normalize(client.deliveryStatus);
+      if (status === 'COMPLETELYDELIVERED' || client.isDelivered) return OK;
+      if (status === 'PARTIALLYDELIVERED') return PARTIAL;
+      if (isTotalDeliveryRejection(client)) return BAD;
+      return PENDING;
+    }
+    case 'VISIT':
+      return client.isVisited || client.isProcessed ? OK : BAD;
+    case 'COLLECTION': {
+      if (isForwarded) return FORWARDED;
+      const status = normalize(client.collectionStatus);
+      if (status === 'COMPLETELYCOLLECTED') return OK;
+      if (status === 'PARTIALLYCOLLECTED') return PARTIAL;
+      return PENDING;
+    }
+    default:
+      return client.isProcessed ? OK : PENDING;
+  }
+};

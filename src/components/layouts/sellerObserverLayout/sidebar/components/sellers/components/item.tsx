@@ -19,7 +19,6 @@ import { getComposedStats } from "../../../../../../../store/selectors/stats.sel
 import Kpi from "./kpi";
 import DotsLoader from "../../../../../components/dotsLoader";
 import ExportRangeModal from "../../../../../../exportRangeModal";
-
 interface ISellerItem extends ISeller {
     isWatched: boolean;
     viewMode: string;

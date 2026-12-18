@@ -3,6 +3,8 @@ import type { IOrder } from "./sellers.types";
 
 export type TClientStatus = 'VISITED' | 'NOSALE' | 'NOVISITED' | 'PENDING' | 'UNJUSTIFIED' | 'UNKOWN';
 
+export type TClientColorMode = 'STATUS' | 'SALE' | 'VISIT';
+
 export interface IVisits {
     start: string | Date;
     end: string | Date;
@@ -37,6 +39,7 @@ export interface IClientsState extends IStandarState {
         error: any;
     }
     visible: boolean;
+    colorMode: TClientColorMode;
 }
 
 

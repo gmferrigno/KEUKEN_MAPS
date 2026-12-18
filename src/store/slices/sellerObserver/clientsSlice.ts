@@ -1,5 +1,5 @@
 import { createAsyncThunk, createSlice, type PayloadAction } from '@reduxjs/toolkit';
-import type { IClient, IClientsState } from '../../../utils/types/sellerObserver/clients.types';
+import type { IClient, IClientsState, TClientColorMode } from '../../../utils/types/sellerObserver/clients.types';
 import type { RootState } from '../..';
 import { getAllClients } from '../../../services/clients.service';
 import moment from 'moment';
@@ -18,6 +18,7 @@ const initialState: IClientsState = {
     error: undefined,
   },
   visible: true,
+  colorMode: 'STATUS',
   loading: true,
   error: undefined
 };
@@ -56,9 +57,12 @@ const clientsSlice = createSlice({
   name: 'clients',
   initialState,
   reducers: {
-    resetClients: () => initialState,
+    resetClients: (state) => ({ ...initialState, colorMode: state.colorMode }),
     changeVisibility(state, action: PayloadAction<boolean>) {
       state.visible = action.payload;
+    },
+    setClientColorMode(state, action: PayloadAction<TClientColorMode>) {
+      state.colorMode = action.payload;
     },
     updateClientLocationLocal(
       state,
@@ -118,5 +122,5 @@ const clientsSlice = createSlice({
   }
 });
 
-export const { changeVisibility, resetClients, updateClientLocationLocal } = clientsSlice.actions;
+export const { changeVisibility, resetClients, updateClientLocationLocal, setClientColorMode } = clientsSlice.actions;
 export default clientsSlice.reducer;

@@ -28,7 +28,7 @@ import { lastPositionToRoute, MqttToRoute } from '../../../../utils/helpers/rout
 import useClientActions from '../../../../utils/hooks/map/useClientActions';
 import ClientTooltip from '../../components/clientTooltip';
 import { renderToString } from 'react-dom/server';
-import { getClientType } from '../../../../utils/helpers/clientStatus';
+import { getClientMarkerType, getClientType } from '../../../../utils/helpers/clientStatus';
 import { formatMinutes } from '../../../../utils/helpers/formatters';
 import { flattenIds, getIntersection, getVisibilityState } from '../../../../utils/helpers/visibility';
 import GeoZoneMenu from '../../components/geozoneMenu';
@@ -59,7 +59,7 @@ const SellerObserver = () => {
   const sellerRoutesRef = useRef(sellerRoutes);
   sellerRoutesRef.current = sellerRoutes;
 
-  const { clientsBySeller, clientsOrders } = useAppSelector((state) => state.clients);
+  const { clientsBySeller, clientsOrders, colorMode: clientColorMode } = useAppSelector((state) => state.clients);
   const { geozones, watchList: geoWatchList, filterList: geoFilterList } = useAppSelector((state) => state.geo)
   const { enterprise } = useAppSelector((state) => state.user);
   const { profile } = useAppSelector((state) => state.user);
@@ -540,7 +540,7 @@ const SellerObserver = () => {
           Icon: {
             size: isEditingThis || isFocus ? 65 : 16,
             iconUrl: getClientIcon(
-              getClientType(client),
+              getClientMarkerType(client, clientColorMode),
               (clFirstOrder
                 ? moment(clFirstOrder.t_created).format('HH:mm:ss')
                 : client.visits?.[0]?.start
@@ -565,6 +565,7 @@ const SellerObserver = () => {
   }, [
     clientsBySeller,
     clientsOrders,
+    clientColorMode,
     filterList,
     watchList,
     sellersUI,

@@ -22,6 +22,7 @@ import type { IConnectionStatus } from '../../../../utils/types/sellerObserver/l
 import { BASE_URL } from '../../../../utils/constants/url.constants';
 import { addRoutePoint, changeFocus, isFocussed, setIsAnimating } from '../../../../store/slices/driverObserver/driversSlice';
 import { deliveryClientKey } from '../../../../store/slices/driverObserver/clientsSlice';
+import { getDeliveryClientColor } from '../../../../utils/helpers/deliveryClientStatus';
 import { renderToString } from 'react-dom/server';
 import DeliveryClientTooltip from '../../components/deliveryClientTooltip';
 import ClientGeorefMenu from '../../components/clientGeorefMenu';
@@ -43,7 +44,7 @@ const MapView = () => {
   const dispatch = useAppDispatch();
   const { driversUI, driverRoutes, watchList, filterList, animation, driverById } = useAppSelector((state) => state.drivers);
   const { deliveriesByDriverId, watchList: deliveryWatchList } = useAppSelector((state) => state.deliveries);
-  const { clients, clientIdsByDeliveryId, clientByDeliveryKey } = useAppSelector(
+  const { clients, clientIdsByDeliveryId, clientByDeliveryKey, colorMode: clientColorMode } = useAppSelector(
     (state) => state.deliveryClients
   );
   const { openKey, isOpen: isContextbarOpen } = useContextbarContext();
@@ -508,7 +509,7 @@ const MapView = () => {
         },
         Icon: {
           size: isEditingThis ? 36 : driverColor ? 22 : 20,
-          iconUrl: getDeliveryClientIcon(driverColor, client.isProcessed, isEditingThis),
+          iconUrl: getDeliveryClientIcon(driverColor, getDeliveryClientColor(client, clientColorMode), isEditingThis),
           zIndexOffset: isEditingThis ? 20000 : undefined,
         },
         operation: shouldBeVisible
@@ -527,6 +528,7 @@ const MapView = () => {
     deliveryWatchList,
     clientIdsByDeliveryId,
     clientByDeliveryKey,
+    clientColorMode,
     clients,
     clientElements,
     handleMarkers,

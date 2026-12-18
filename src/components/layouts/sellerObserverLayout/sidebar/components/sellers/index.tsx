@@ -1,6 +1,7 @@
 ﻿import { useEffect, useRef, useState, type RefObject } from "react";
 import { useAppSelector, useAppDispatch } from "../../../../../../store/hooks";
 import Item from "./components/item";
+import ClientColorModeSelector from "./components/clientColorModeSelector";
 import { changeAllVisibility, changeOneVisibility, changeFilteredList } from "../../../../../../store/slices/sellerObserver/sellersSlice";
 import ExpandibleList from "../../../../../expandableList";
 import type { ISeller } from "../../../../../../utils/types/sellerObserver/sellers.types";
@@ -256,7 +257,7 @@ const SellerSection = (props: IProps) => {
                     </div>
                 )}
 
-                <div className="my-2 px-0.5">
+                <div className="my-2 px-0.5 flex gap-x-2">
                     <button
                         type="button"
                         title="Exportar a PDF los vendedores visibles con los filtros actuales"
@@ -290,6 +291,7 @@ const SellerSection = (props: IProps) => {
                             </span>
                         )}
                     </button>
+                    <ClientColorModeSelector />
                 </div>
 
                 {filteredSellers.length ? (

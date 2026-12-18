@@ -28,10 +28,9 @@ const georefRingSvg = (cx: number, cy: number) => `
 
 export const getDeliveryClientIcon = (
     driverColor?: string,
-    isProcessed?: boolean,
+    bgColor: string = '#777778',
     isEditing: boolean = false,
 ) => {
-    const bgColor = isProcessed ? '#0b7731' : '#777778';
     const needsExtraSpace = Boolean(isEditing || driverColor);
 
     const deliveryClientSvg = `

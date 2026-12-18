@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useAppSelector, useAppDispatch } from "../../../../../../store/hooks";
 import Item from "./components/item";
+import DeliveryClientColorModeSelector from "./components/deliveryClientColorModeSelector";
 import ExpandibleList from "../../../../../expandableList";
 import Empty from "../../../../../empty";
 import type { IMobileUser } from "../../../../../../utils/types/mobileUser.types";
@@ -148,7 +149,7 @@ const DriverSection = (props: IProps) => {
             isLoading={loading}
         >
             <div>
-                <div className="my-2 px-0.5">
+                <div className="my-2 px-0.5 flex gap-x-2">
                     <button
                         type="button"
                         title="Exportar a PDF los choferes visibles con la búsqueda actual"
@@ -182,6 +183,7 @@ const DriverSection = (props: IProps) => {
                             </span>
                         )}
                     </button>
+                    <DeliveryClientColorModeSelector />
                 </div>
 
                 {watchedSellers.length > 0 ? (

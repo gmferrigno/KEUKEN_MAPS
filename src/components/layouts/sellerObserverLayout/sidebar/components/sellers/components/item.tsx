@@ -328,7 +328,7 @@ const Item = (props: ISellerItem) => {
                                     className="bg-primary-900/80 hover:bg-focus-500/30 border border-main/10 p-1 rounded-full flex justify-center items-center cursor-pointer size-6 transition-colors shadow-xs">
                                     <StatusIcon className="size-3.5 fill-main" />
                                 </button>
-                                {hasRoute && (
+                                {(hasRoute || cList.length > 0) && (
                                     <button
                                         onClick={() => {
                                             if (imAnimated) stopSellerSnakes();
